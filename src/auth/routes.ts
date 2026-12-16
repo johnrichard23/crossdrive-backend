@@ -1,8 +1,17 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { type Auth, SESSION_SECONDS } from "./auth.ts";
+import {
+  confirmLinkExpiredPage,
+  emailConfirmedPage,
+  newPasswordPage,
+  pageHeaders,
+  passwordChangedPage,
+  resetLinkExpiredPage,
+  tooManyTriesPage,
+} from "./pages.ts";
 import { clearCount, countEvent, emailKey, secondsToWait } from "./throttle.ts";
 
 /** Wrong passwords allowed per account in an hour, whatever IPs they come from. */
@@ -11,6 +20,13 @@ const SIGN_IN_FAILURES_PER_HOUR = 10;
 // The messages match the iOS app's own wording for the same problems.
 const email = z.string("Enter a valid email address.").trim().pipe(z.email("Enter a valid email address."));
 
+const password = z
+  .string("Use at least 8 characters.")
+  .min(8, "Use at least 8 characters.")
+  .max(128, "Use 128 characters or fewer.");
+
+const emailBody = z.object({ email });
+
 const signUpBody = z.object({
   name: z
     .string("Enter your name.")
@@ -18,10 +34,7 @@ const signUpBody = z.object({
     .min(1, "Enter your name.")
     .max(100, "Use 100 characters or fewer for your name."),
   email,
-  password: z
-    .string("Use at least 8 characters.")
-    .min(8, "Use at least 8 characters.")
-    .max(128, "Use 128 characters or fewer."),
+  password,
   hasAgreed: z.literal(true, "Agree to continue."),
 });
 
@@ -59,39 +72,53 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return result.data;
 }
 
+type AuthRequest = { method?: "GET" | "POST"; body?: unknown; token?: string; ip?: string | undefined };
+
 /**
- * Calls one of better-auth's own routes from inside the server. Going through
- * `auth.handler` (not `auth.api`) keeps better-auth's rate limits and origin checks.
+ * Sends a request to one of better-auth's own routes from inside the server
+ * and returns its raw reply. Going through `auth.handler` (not `auth.api`)
+ * keeps better-auth's rate limits and origin checks.
  */
-async function callAuth(
-  auth: Auth,
-  path: string,
-  {
-    method = "POST",
-    body,
-    token,
-    ip,
-    allow,
-  }: { method?: "GET" | "POST"; body?: unknown; token?: string; ip?: string | undefined; allow?: string } = {},
-) {
+function authRequest(auth: Auth, path: string, { method = "POST", body, token, ip }: AuthRequest = {}) {
   const origin = auth.options.baseURL;
   const headers = new Headers({ Origin: origin });
   if (token) headers.set("Authorization", `Bearer ${token}`);
   // better-auth counts rate limits per IP; it reads this header.
   if (ip) headers.set("X-Forwarded-For", ip);
   if (body !== undefined) headers.set("Content-Type", "application/json");
-  const response = await auth.handler(
+  return auth.handler(
     new Request(`${origin}/auth/internal${path}`, {
       method,
       headers,
       ...(body !== undefined && { body: JSON.stringify(body) }),
     }),
   );
+}
+
+/** The "Too many tries" page, with how long to wait from better-auth's 429. */
+function tooManyTriesReply(c: Context, response: Response) {
+  const retryAfter = response.headers.get("X-Retry-After") ?? "60";
+  return c.html(tooManyTriesPage(), 429, { ...pageHeaders, "Retry-After": retryAfter });
+}
+
+/** better-auth's error code from a failed reply, like "INVALID_TOKEN". */
+async function errorCode(response: Response) {
+  const error = (await response.json().catch(() => ({}))) as { code?: string };
+  return error.code;
+}
+
+/**
+ * Like `authRequest`, but a failure becomes our own error: 429, a known
+ * problem from `knownErrors`, or a 500. `allow` names one error code to
+ * accept as success.
+ */
+async function callAuth(auth: Auth, path: string, { allow, ...request }: AuthRequest & { allow?: string } = {}) {
+  const response = await authRequest(auth, path, request);
   if (response.ok) return response;
   if (response.status === 429) throw tooManyTries(response.headers.get("X-Retry-After") ?? 60);
-  const error = (await response.json().catch(() => ({}))) as { code?: string };
-  if (allow && error.code === allow) return response;
-  const known = error.code ? knownErrors[error.code] : undefined;
+  const code = await errorCode(response);
+  if (allow && code === allow) return response;
+  const known = code ? knownErrors[code] : undefined;
   if (known) throw new HTTPException(known[0], { message: known[1] });
   // Only the status: better-auth's message can repeat the email.
   throw new Error(`better-auth ${path} answered ${response.status}`);
@@ -184,6 +211,71 @@ export function authRoutes(auth: Auth, db: Db) {
     // Nothing to end without a token; the app signs out locally either way.
     if (token) await callAuth(auth, "/sign-out", { token, body: {}, ip: clientIp(c.req.header("X-Forwarded-For")) });
     return c.json({});
+  });
+
+  // Forgot password: the same {} whether or not the email has an account.
+  routes.post("/forgot-password", async (c) => {
+    const { email } = parse(emailBody, await c.req.json());
+    await callAuth(auth, "/request-password-reset", { body: { email }, ip: clientIp(c.req.header("X-Forwarded-For")) });
+    return c.json({});
+  });
+
+  // "Send the link again": emails only an account that isn't confirmed yet.
+  routes.post("/send-verification", async (c) => {
+    const { email } = parse(emailBody, await c.req.json());
+    await callAuth(auth, "/send-verification-email", { body: { email }, ip: clientIp(c.req.header("X-Forwarded-For")) });
+    return c.json({});
+  });
+
+  // The confirm link in the email opens this page in a browser.
+  routes.get("/verify-email", async (c) => {
+    const token = c.req.query("token") ?? "";
+    const response = await authRequest(auth, `/verify-email?token=${encodeURIComponent(token)}`, {
+      method: "GET",
+      ip: clientIp(c.req.header("X-Forwarded-For")),
+    });
+    if (response.status === 429) return tooManyTriesReply(c, response);
+    if (!response.ok) return c.html(confirmLinkExpiredPage(), 400, pageHeaders);
+    return c.html(emailConfirmedPage(), 200, pageHeaders);
+  });
+
+  // The reset link opens this form. Only looking: the link still works after.
+  routes.get("/reset-password", async (c) => {
+    const token = c.req.query("token") ?? "";
+    // better-auth's own check answers with a redirect carrying `error=` for a bad token.
+    const back = encodeURIComponent(`${auth.options.baseURL}/auth/reset-password`);
+    const response = await authRequest(auth, `/reset-password/${encodeURIComponent(token)}?callbackURL=${back}`, {
+      method: "GET",
+      ip: clientIp(c.req.header("X-Forwarded-For")),
+    });
+    if (response.status === 429) return tooManyTriesReply(c, response);
+    const location = response.headers.get("Location") ?? "";
+    if (!token || !location || new URL(location, auth.options.baseURL).searchParams.has("error")) {
+      return c.html(resetLinkExpiredPage(), 400, pageHeaders);
+    }
+    return c.html(newPasswordPage(token), 200, pageHeaders);
+  });
+
+  // The form posts here.
+  routes.post("/reset-password", async (c) => {
+    const form = await c.req.parseBody();
+    const token = typeof form.token === "string" ? form.token : "";
+    const checked = password.safeParse(form.password);
+    if (!checked.success) {
+      return c.html(newPasswordPage(token, checked.error.issues[0]?.message), 400, pageHeaders);
+    }
+    const response = await authRequest(auth, "/reset-password", {
+      body: { token, newPassword: checked.data },
+      ip: clientIp(c.req.header("X-Forwarded-For")),
+    });
+    if (response.ok) return c.html(passwordChangedPage(), 200, pageHeaders);
+    if (response.status === 429) return tooManyTriesReply(c, response);
+    const code = await errorCode(response);
+    if (code === "PASSWORD_COMPROMISED") {
+      return c.html(newPasswordPage(token, knownErrors.PASSWORD_COMPROMISED?.[1]), 400, pageHeaders);
+    }
+    if (code === "INVALID_TOKEN" || code === "USER_NOT_FOUND") return c.html(resetLinkExpiredPage(), 400, pageHeaders);
+    throw new Error(`better-auth /reset-password answered ${response.status}`);
   });
 
   return routes;
