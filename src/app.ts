@@ -25,6 +25,8 @@ export function createApp(): Hono<Env> {
   // Every error leaves in one shape, { message }, which the apps show as-is.
   app.onError((error, c) => {
     if (error instanceof HTTPException) {
+      // Headers set on the error (like Retry-After) go out with the reply.
+      error.res?.headers.forEach((value, name) => c.header(name, value));
       return c.json({ message: error.message || "That didn't work. Try again." }, error.status);
     }
     // shortcut: any SyntaxError counts as a broken request body; route validators replace this per route.

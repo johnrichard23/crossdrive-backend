@@ -1,10 +1,17 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { createAuth } from "./auth/auth.ts";
+import { authRoutes } from "./auth/routes.ts";
 import { loadConfig } from "./config.ts";
+import { createDb } from "./db/client.ts";
+import { resendSender } from "./email.ts";
 
 // Stops here with a clear message if any setting is missing or weak.
 const config = loadConfig(process.env);
+const db = createDb(config.databaseUrl);
+const auth = createAuth(config, db, resendSender(config.resendApiKey, config.emailFrom));
 const app = createApp();
+app.route("/auth", authRoutes(auth, db));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);

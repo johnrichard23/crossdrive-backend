@@ -31,6 +31,8 @@ Node 24, TypeScript, Hono, Postgres (Neon) with Drizzle, tested with Vitest and 
 | `DATABASE_URL_DIRECT` | For migrations | Neon's direct connection string |
 | `BETTER_AUTH_SECRET` | Yes | At least 32 random characters |
 | `APP_ORIGIN` | Yes | The API's public address; must be `https://` in production |
+| `RESEND_API_KEY` | Yes | Resend API key (starts with `re_`); sends verification and reset emails |
+| `EMAIL_FROM` | Yes | Sender, e.g. `Crossdrive <hello@your-domain>` |
 | `PORT` | No | Defaults to 3000 |
 | `NODE_ENV` | No | `development`, `test` or `production` |
 

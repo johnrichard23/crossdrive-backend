@@ -7,6 +7,8 @@ export type Config = {
   authSecret: string;
   appOrigin: string;
   port: number;
+  resendApiKey: string;
+  emailFrom: string;
 };
 
 /** Bad settings. The message names the variables, never their values. */
@@ -22,6 +24,9 @@ const schema = z
     // Keep only scheme, host and port: browsers send Origin without a path or trailing slash.
     APP_ORIGIN: z.url().transform((value) => new URL(value).origin),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    RESEND_API_KEY: z.string().startsWith("re_"),
+    // "Crossdrive <hello@example.org>" or a bare address.
+    EMAIL_FROM: z.string().includes("@"),
   })
   // HTTPS only once the app is live (rules §4).
   .refine((env) => env.NODE_ENV !== "production" || env.APP_ORIGIN.startsWith("https://"), {
@@ -42,5 +47,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     authSecret: data.BETTER_AUTH_SECRET,
     appOrigin: data.APP_ORIGIN,
     port: data.PORT,
+    resendApiKey: data.RESEND_API_KEY,
+    emailFrom: data.EMAIL_FROM,
   };
 }
