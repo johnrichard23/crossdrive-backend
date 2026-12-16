@@ -10,6 +10,8 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     DATABASE_URL: "postgres://user:pass@localhost:5432/crossdrive",
     BETTER_AUTH_SECRET: secret,
     APP_ORIGIN: "http://localhost:3000",
+    RESEND_API_KEY: "re_test_key",
+    EMAIL_FROM: "Crossdrive <hello@example.org>",
     ...overrides,
   };
 }
@@ -34,6 +36,8 @@ describe("loadConfig", () => {
       authSecret: secret,
       appOrigin: "http://localhost:3000",
       port: 8080,
+      resendApiKey: "re_test_key",
+      emailFrom: "Crossdrive <hello@example.org>",
     });
   });
 
@@ -55,6 +59,24 @@ describe("loadConfig", () => {
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as Error).message).toContain("BETTER_AUTH_SECRET");
     expect((error as Error).message).not.toContain(weak);
+  });
+
+  test("rejects a missing or wrong-looking Resend key without printing it", () => {
+    const wrong = "sk_not_a_resend_key";
+
+    for (const value of [undefined, wrong]) {
+      const error = errorFrom(validEnv({ RESEND_API_KEY: value }));
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as Error).message).toContain("RESEND_API_KEY");
+      expect((error as Error).message).not.toContain(wrong);
+    }
+  });
+
+  test("rejects an EMAIL_FROM with no address in it", () => {
+    const error = errorFrom(validEnv({ EMAIL_FROM: "Crossdrive" }));
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toContain("EMAIL_FROM");
   });
 
   test("rejects an http origin in production", () => {
