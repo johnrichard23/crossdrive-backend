@@ -19,7 +19,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("per-IP limits", () => {
+// These tests make 30+ sign-ins, each with the deliberately slow password hash.
+const slow = { timeout: 30_000 };
+
+describe("per-IP limits", slow, () => {
   test("sign-in: 30 tries a minute from one IP, then 429 with Retry-After", async () => {
     const { app } = await makeTestApp();
 
@@ -68,7 +71,7 @@ describe("per-IP limits", () => {
   });
 });
 
-describe("per-account limit on sign-in", () => {
+describe("per-account limit on sign-in", slow, () => {
   /** Signs Ana up and marks her email confirmed. */
   async function withAna() {
     const testApp = await makeTestApp();
