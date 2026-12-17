@@ -8,4 +8,5 @@ export const personalTables = {
   session: "sessions",
   account: "signInMethods",
   emergency_contact: "emergencyContact",
+  registration: "registrations",
 } as const;
