@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { vi } from "vitest";
 import { accountRoutes } from "../../src/account/routes.ts";
 import { createApp } from "../../src/app.ts";
@@ -6,6 +7,8 @@ import { createAuth, inBackground } from "../../src/auth/auth.ts";
 import { authRoutes } from "../../src/auth/routes.ts";
 import { eventRoutes } from "../../src/events/routes.ts";
 import type { Config } from "../../src/config.ts";
+import type { Db } from "../../src/db/client.ts";
+import * as schema from "../../src/db/schema.ts";
 import type { SendEmail } from "../../src/email.ts";
 import { providerSettings } from "./fakeProviders.ts";
 import { makeTestDb } from "./testDb.ts";
@@ -52,10 +55,14 @@ async function emailsSent(app: TestApp) {
 /**
  * The whole app on a fresh test database. Emails land in `outbox` instead of
  * being sent; pass `sendEmail` to replace that, for example with one that fails,
- * and `config` to change a setting.
+ * `config` to change a setting, and `db` to use a real Postgres instead.
  */
-export async function makeTestApp({ sendEmail, config = testConfig }: { sendEmail?: SendEmail; config?: Config } = {}) {
-  const db = await makeTestDb();
+export async function makeTestApp({
+  sendEmail,
+  config = testConfig,
+  db: givenDb,
+}: { sendEmail?: SendEmail; config?: Config; db?: Db } = {}) {
+  const db = givenDb ?? (await makeTestDb());
   const outbox: Parameters<SendEmail>[0][] = [];
   const toOutbox: SendEmail = async (message) => {
     outbox.push(message);
@@ -89,4 +96,16 @@ export async function post(
   });
   await emailsSent(app);
   return response;
+}
+
+export const ana = { name: "Ana", email: "ana@example.com", password: "a-long-test-password", hasAgreed: true };
+export const ben = { name: "Ben", email: "ben@example.com", password: "another-test-password", hasAgreed: true };
+
+/** Signs a person up, confirms the email, signs in, and returns their token and id. */
+export async function signedIn({ app, db }: Awaited<ReturnType<typeof makeTestApp>>, person = ana) {
+  await post(app, "/auth/sign-up", person);
+  await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.email, person.email));
+  const response = await post(app, "/auth/sign-in", { email: person.email, password: person.password });
+  const { accessToken, user } = (await response.json()) as { accessToken: string; user: { id: string } };
+  return { token: accessToken, id: user.id };
 }
