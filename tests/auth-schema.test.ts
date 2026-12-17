@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("migrations create better-auth's tables and our throttle table", async () => {
+test("migrations create better-auth's tables and our own", async () => {
   const db = await makeTestDb();
 
   const result = await db.execute(
@@ -16,7 +16,7 @@ test("migrations create better-auth's tables and our throttle table", async () =
   );
 
   expect(result).toMatchObject({
-    rows: ["account", "rate_limit", "session", "throttle", "user", "verification"].map((name) => ({
+    rows: ["account", "emergency_contact", "rate_limit", "session", "throttle", "user", "verification"].map((name) => ({
       table_name: name,
     })),
   });

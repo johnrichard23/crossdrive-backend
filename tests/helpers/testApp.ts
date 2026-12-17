@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { vi } from "vitest";
+import { accountRoutes } from "../../src/account/routes.ts";
 import { createApp } from "../../src/app.ts";
 import { createAuth, inBackground } from "../../src/auth/auth.ts";
 import { authRoutes } from "../../src/auth/routes.ts";
@@ -68,6 +69,7 @@ export async function makeTestApp({ sendEmail, config = testConfig }: { sendEmai
   const app = createApp();
   backgroundOf.set(app, background);
   app.route("/auth", authRoutes(auth, db));
+  app.route("/me", accountRoutes(auth, db));
   return { app, db, auth, outbox };
 }
 
