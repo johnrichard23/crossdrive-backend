@@ -1,7 +1,9 @@
 import { type Context, Hono } from "hono";
+import { eq, inArray } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
+import * as schema from "../db/schema.ts";
 import { type Auth, SESSION_SECONDS } from "./auth.ts";
 import {
   confirmLinkExpiredPage,
@@ -12,7 +14,7 @@ import {
   resetLinkExpiredPage,
   tooManyTriesPage,
 } from "./pages.ts";
-import { clearCount, countEvent, emailKey, hashedKey, secondsToWait } from "./throttle.ts";
+import { clearCount, countEvent, emailCounters, emailKey, hashedKey, secondsToWait } from "./throttle.ts";
 
 /** Wrong passwords allowed per account in an hour, whatever IPs they come from. */
 const SIGN_IN_FAILURES_PER_HOUR = 10;
@@ -198,6 +200,19 @@ function bearerToken(header: string | undefined) {
   return header?.match(/^Bearer (.+)$/i)?.[1]?.trim();
 }
 
+/**
+ * The person whose session token came with the request, or a 401 the app reads
+ * as "signed out". Every signed-in route starts here and uses only this id:
+ * an id in the URL or body is never trusted.
+ */
+export async function signedInUser(auth: Auth, c: Context) {
+  const token = bearerToken(c.req.header("Authorization"));
+  // A database error must stay a 500: the app reads a 401 as "signed out".
+  const session = token ? await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${token}` }) }) : null;
+  if (!session) throw new HTTPException(401, { message: "Sign in again." });
+  return session.user;
+}
+
 /** The app-shaped auth routes the iOS app calls (`/auth/...`). */
 export function authRoutes(auth: Auth, db: Db) {
   const routes = new Hono();
@@ -290,6 +305,21 @@ export function authRoutes(auth: Auth, db: Db) {
     const token = bearerToken(c.req.header("Authorization"));
     // Nothing to end without a token; the app signs out locally either way.
     if (token) await callAuth(auth, "/sign-out", { token, body: {}, ip: clientIp(c.req.header("X-Forwarded-For")) });
+    return c.json({});
+  });
+
+  // Deletes the account and everything that belongs to it, and ends every session.
+  // shortcut: a valid session is enough, no fresh password or Apple sign-in; add one when the app asks for it (stories.md).
+  routes.post("/delete-user", async (c) => {
+    const user = await signedInUser(auth, c);
+    await db.transaction(async (tx) => {
+      // Unused reset links hold the user id; counters hold a hash of the email.
+      await tx.delete(schema.verification).where(eq(schema.verification.value, user.id));
+      const counters = emailCounters.map((kind) => emailKey(kind, user.email));
+      await tx.delete(schema.throttle).where(inArray(schema.throttle.key, counters));
+      // Sessions, sign-in methods and personal tables go with it (on delete cascade).
+      await tx.delete(schema.user).where(eq(schema.user.id, user.id));
+    });
     return c.json({});
   });
 

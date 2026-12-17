@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth/auth.ts";
+import { accountRoutes } from "./account/routes.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { loadConfig } from "./config.ts";
 import { createDb } from "./db/client.ts";
@@ -12,6 +13,7 @@ const db = createDb(config.databaseUrl);
 const auth = createAuth(config, db, resendSender(config.resendApiKey, config.emailFrom));
 const app = createApp();
 app.route("/auth", authRoutes(auth, db));
+app.route("/me", accountRoutes(auth, db));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);

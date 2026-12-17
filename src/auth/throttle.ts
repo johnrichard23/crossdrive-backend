@@ -8,8 +8,11 @@ export function hashedKey(purpose: string, value: string) {
   return `${purpose}:${createHash("sha256").update(value).digest("hex")}`;
 }
 
+/** Every purpose counted per email. Deleting an account clears these; add new ones here. */
+export const emailCounters = ["sign-in-failures", "sign-up-email", "confirm-email", "reset-email"] as const;
+
 /** A counter name for one person and one purpose: any capitals or spaces count as the same email. */
-export function emailKey(purpose: string, email: string) {
+export function emailKey(purpose: (typeof emailCounters)[number], email: string) {
   return hashedKey(purpose, email.trim().toLowerCase());
 }
 

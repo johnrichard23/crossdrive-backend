@@ -13,6 +13,22 @@ export const user = pgTable("user", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
   /** When the user agreed to the terms at sign-up. Set by the server, never from input. */
   agreedAt: timestamp("agreed_at"),
+  /** Philippine mobile as "09…" (11 digits), or null. Set only through PATCH /me. */
+  mobile: text("mobile"),
+});
+
+/**
+ * Who to call in an emergency. Sensitive, so it has its own table: only the
+ * person (and, later, their trip's leads) reads it. One row per person, gone
+ * with them.
+ */
+export const emergencyContact = pgTable("emergency_contact", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  mobile: text("mobile").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
 export const session = pgTable(

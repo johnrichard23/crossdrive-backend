@@ -27,7 +27,7 @@ export const inBackground: RunInBackground = (work) => {
  */
 export function createAuth(config: Config, db: Db, sendEmail: SendEmail, runInBackground = inBackground) {
   /** Counts one email of this kind to `to`; false once it's over `max` this hour. */
-  const underHourlyLimit = async (kind: string, to: string, max: number) =>
+  const underHourlyLimit = async (kind: Parameters<typeof emailKey>[0], to: string, max: number) =>
     (await countEvent(db, emailKey(kind, to), 60 * 60)) <= max;
 
   // Links point at our public pages (routes.ts), not better-auth's internal ones.
