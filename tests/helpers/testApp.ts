@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { vi } from "vitest";
 import { createApp } from "../../src/app.ts";
-import { createAuth } from "../../src/auth/auth.ts";
+import { createAuth, inBackground } from "../../src/auth/auth.ts";
 import { authRoutes } from "../../src/auth/routes.ts";
 import type { Config } from "../../src/config.ts";
 import type { SendEmail } from "../../src/email.ts";
@@ -34,28 +34,52 @@ export function fakeBreachCheck(breached: string[] = []) {
   });
 }
 
-/** The whole app on a fresh test database. Emails land in `outbox` instead of being sent. */
-export async function makeTestApp() {
+type TestApp = ReturnType<typeof createApp>;
+
+/** Each test app's email work that started in the background and hasn't finished. */
+const backgroundOf = new WeakMap<TestApp, Set<Promise<void>>>();
+
+/** Waits for the app's background emails, so a test can check the outbox. */
+async function emailsSent(app: TestApp) {
+  const background = backgroundOf.get(app) ?? new Set();
+  while (background.size > 0) await Promise.all([...background]);
+}
+
+/**
+ * The whole app on a fresh test database. Emails land in `outbox` instead of
+ * being sent; pass `sendEmail` to replace that, for example with one that fails.
+ */
+export async function makeTestApp({ sendEmail }: { sendEmail?: SendEmail } = {}) {
   const db = await makeTestDb();
   const outbox: Parameters<SendEmail>[0][] = [];
-  const auth = createAuth(testConfig, db, async (message) => {
+  const toOutbox: SendEmail = async (message) => {
     outbox.push(message);
+  };
+  const background = new Set<Promise<void>>();
+  // The server's own background runner (it logs failures), plus a note of what's still running.
+  const auth = createAuth(testConfig, db, sendEmail ?? toOutbox, (work) => {
+    const running = new Promise<void>((done) => inBackground(() => work().finally(done)));
+    background.add(running);
+    running.then(() => background.delete(running));
   });
   const app = createApp();
+  backgroundOf.set(app, background);
   app.route("/auth", authRoutes(auth, db));
   return { app, db, auth, outbox };
 }
 
-/** Sends a JSON POST to the app, the way the iOS app does. */
-export function post(
+/** Sends a JSON POST to the app, the way the iOS app does, and waits for any emails it starts. */
+export async function post(
   app: Awaited<ReturnType<typeof makeTestApp>>["app"],
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
 ) {
-  return app.request(path, {
+  const response = await app.request(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+  await emailsSent(app);
+  return response;
 }

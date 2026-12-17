@@ -27,7 +27,7 @@ describe("POST /auth/sign-up", () => {
     });
     expect(outbox).toHaveLength(1);
     expect(outbox[0]).toMatchObject({ to: "ana@example.com", subject: "Confirm your email" });
-    expect(outbox[0]?.text).toContain("/auth/internal/verify-email?token=");
+    expect(outbox[0]?.text).toContain("http://localhost:3000/auth/verify-email?token=");
   });
 
   test("an email that already has an account: same reply, the owner gets a note", async () => {
@@ -52,7 +52,7 @@ describe("POST /auth/sign-up", () => {
   });
 
   test("signing up again before confirming: a fresh confirm link that works", async () => {
-    const { app, db, auth, outbox } = await makeTestApp();
+    const { app, db, outbox } = await makeTestApp();
     await post(app, "/auth/sign-up", ana);
     outbox.length = 0;
 
@@ -61,7 +61,7 @@ describe("POST /auth/sign-up", () => {
     expect(await response.json()).toEqual({ verificationRequired: true });
     expect(outbox).toEqual([expect.objectContaining({ to: "ana@example.com", subject: "Confirm your email" })]);
     const link = outbox[0]?.text.match(/https?:\/\/\S+/)?.[0] ?? "";
-    await auth.handler(new Request(link));
+    await app.request(link);
     const users = await db.execute(sql`select email_verified from "user"`);
     expect(users).toMatchObject({ rows: [{ email_verified: true }] });
   });
