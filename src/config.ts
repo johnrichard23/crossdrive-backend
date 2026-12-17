@@ -9,7 +9,18 @@ export type Config = {
   port: number;
   resendApiKey: string;
   emailFrom: string;
+  /** Social sign-in. An empty list or no app id turns that provider off. */
+  appleBundleIds: string[];
+  facebookAppId?: string | undefined;
+  facebookAppSecret?: string | undefined;
+  googleClientIds: string[];
 };
+
+/** "a, b" -> ["a", "b"]; empty or missing -> []. */
+const list = z
+  .string()
+  .optional()
+  .transform((value) => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean));
 
 /** Bad settings. The message names the variables, never their values. */
 export class ConfigError extends Error {
@@ -27,7 +38,14 @@ const schema = z
     RESEND_API_KEY: z.string().startsWith("re_"),
     // "Crossdrive <hello@example.org>" or a bare address.
     EMAIL_FROM: z.string().includes("@"),
+    // The app's bundle ids, release and debug: Apple's tokens name one of them.
+    APPLE_BUNDLE_IDS: list,
+    FACEBOOK_APP_ID: z.string().min(1).optional(),
+    FACEBOOK_APP_SECRET: z.string().min(1).optional(),
+    GOOGLE_CLIENT_IDS: list,
   })
+  // Facebook needs both: the secret checks classic access tokens with Facebook.
+  .refine((env) => !env.FACEBOOK_APP_ID === !env.FACEBOOK_APP_SECRET, { path: ["FACEBOOK_APP_SECRET"] })
   // HTTPS only once the app is live (rules §4).
   .refine((env) => env.NODE_ENV !== "production" || env.APP_ORIGIN.startsWith("https://"), {
     path: ["APP_ORIGIN"],
@@ -49,5 +67,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     port: data.PORT,
     resendApiKey: data.RESEND_API_KEY,
     emailFrom: data.EMAIL_FROM,
+    appleBundleIds: data.APPLE_BUNDLE_IDS,
+    facebookAppId: data.FACEBOOK_APP_ID,
+    facebookAppSecret: data.FACEBOOK_APP_SECRET,
+    googleClientIds: data.GOOGLE_CLIENT_IDS,
   };
 }

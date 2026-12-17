@@ -5,6 +5,7 @@ import { createAuth, inBackground } from "../../src/auth/auth.ts";
 import { authRoutes } from "../../src/auth/routes.ts";
 import type { Config } from "../../src/config.ts";
 import type { SendEmail } from "../../src/email.ts";
+import { providerSettings } from "./fakeProviders.ts";
 import { makeTestDb } from "./testDb.ts";
 
 export const testConfig: Config = {
@@ -15,6 +16,7 @@ export const testConfig: Config = {
   port: 3000,
   resendApiKey: "re_unused",
   emailFrom: "hello@example.org",
+  ...providerSettings,
 };
 
 /**
@@ -47,9 +49,10 @@ async function emailsSent(app: TestApp) {
 
 /**
  * The whole app on a fresh test database. Emails land in `outbox` instead of
- * being sent; pass `sendEmail` to replace that, for example with one that fails.
+ * being sent; pass `sendEmail` to replace that, for example with one that fails,
+ * and `config` to change a setting.
  */
-export async function makeTestApp({ sendEmail }: { sendEmail?: SendEmail } = {}) {
+export async function makeTestApp({ sendEmail, config = testConfig }: { sendEmail?: SendEmail; config?: Config } = {}) {
   const db = await makeTestDb();
   const outbox: Parameters<SendEmail>[0][] = [];
   const toOutbox: SendEmail = async (message) => {
@@ -57,7 +60,7 @@ export async function makeTestApp({ sendEmail }: { sendEmail?: SendEmail } = {})
   };
   const background = new Set<Promise<void>>();
   // The server's own background runner (it logs failures), plus a note of what's still running.
-  const auth = createAuth(testConfig, db, sendEmail ?? toOutbox, (work) => {
+  const auth = createAuth(config, db, sendEmail ?? toOutbox, (work) => {
     const running = new Promise<void>((done) => inBackground(() => work().finally(done)));
     background.add(running);
     running.then(() => background.delete(running));
