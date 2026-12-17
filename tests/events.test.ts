@@ -3,21 +3,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as schema from "../src/db/schema.ts";
 import { eventReadsPerMinute } from "../src/events/routes.ts";
 import { addRegistrations, addSampleEvents, behia, testNow } from "./helpers/sampleEvents.ts";
-import { fakeBreachCheck, makeTestApp, post } from "./helpers/testApp.ts";
+import { ana, ben, fakeBreachCheck, makeTestApp, post, signedIn } from "./helpers/testApp.ts";
 
 type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
 
-const ana = { name: "Ana", email: "ana@example.com", password: "a-long-test-password", hasAgreed: true };
-const ben = { name: "Ben", email: "ben@example.com", password: "another-test-password", hasAgreed: true };
-
-/** Signs a person up, confirms the email, signs in, and returns their token and id. */
-async function signedIn({ app, db }: TestApp, person = ana) {
-  await post(app, "/auth/sign-up", person);
-  await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.email, person.email));
-  const response = await post(app, "/auth/sign-in", { email: person.email, password: person.password });
-  const { accessToken, user } = (await response.json()) as { accessToken: string; user: { id: string } };
-  return { token: accessToken, id: user.id };
-}
 
 function get(app: TestApp["app"], path: string, token?: string) {
   return app.request(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });

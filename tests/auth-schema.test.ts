@@ -23,6 +23,7 @@ test("migrations create better-auth's tables and our own", async () => {
       "event_role",
       "rate_limit",
       "registration",
+      "registration_details",
       "session",
       "throttle",
       "user",

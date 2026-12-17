@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -94,7 +94,11 @@ export function accountRoutes(auth: Auth, db: Db) {
     const [contact] = await db.select().from(schema.emergencyContact).where(eq(schema.emergencyContact.userId, id));
     const methods = await db.select().from(schema.account).where(eq(schema.account.userId, id));
     const sessions = await db.select().from(schema.session).where(eq(schema.session.userId, id));
-    const registrations = await db.select().from(schema.registration).where(eq(schema.registration.userId, id));
+    const registrations = await db
+      .select()
+      .from(schema.registration)
+      .leftJoin(schema.registrationDetails, eq(schema.registrationDetails.registrationId, schema.registration.id))
+      .where(eq(schema.registration.userId, id));
     c.header("Content-Disposition", 'attachment; filename="crossdrive-data.json"');
     return c.json({
       exportedAt: new Date().toISOString(),
@@ -110,16 +114,44 @@ export function accountRoutes(auth: Auth, db: Db) {
       emergencyContact: contact ? { name: contact.name, mobile: contact.mobile } : null,
       signInMethods: methods.map((method) => ({ method: method.providerId, addedAt: method.createdAt })),
       sessions: sessions.map((session) => ({ startedAt: session.createdAt, expiresAt: session.expiresAt })),
-      registrations: registrations.map((r) => ({
+      registrations: registrations.map(({ registration: r, registration_details: details }) => ({
         event: r.eventId,
+        reference: r.reference,
         role: r.roleId,
         status: r.status,
         waiverSigned: r.waiverSigned,
         paid: r.paid,
+        paymentSentAt: r.paymentSentAt,
         cancelNote: r.cancelNote,
         registeredAt: r.createdAt,
+        details: details && {
+          phone: details.phone,
+          messenger: details.messenger,
+          emergencyName: details.emergencyName,
+          emergencyPhone: details.emergencyPhone,
+          notes: details.notes,
+        },
       })),
     });
+  });
+
+  // The person says they sent the fee. Only a coordinator marks it paid.
+  routes.post("/registrations/:id/payment-sent", async (c) => {
+    const { id } = await signedInUser(auth, c);
+    const [marked] = await db
+      .update(schema.registration)
+      .set({ paymentSentAt: sql`coalesce(${schema.registration.paymentSentAt}, now())` })
+      .where(
+        and(
+          eq(schema.registration.id, c.req.param("id")),
+          eq(schema.registration.userId, id),
+          // Only someone with a place pays; the waiting list and cancelled don't.
+          inArray(schema.registration.status, ["pending", "going"]),
+        ),
+      )
+      .returning({ id: schema.registration.id });
+    if (!marked) throw new HTTPException(404, { message: "We couldn't find that registration." });
+    return c.json({});
   });
 
   return routes;

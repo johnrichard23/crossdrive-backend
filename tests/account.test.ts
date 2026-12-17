@@ -3,12 +3,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { personalTables } from "../src/account/personalData.ts";
 import { emailKey } from "../src/auth/throttle.ts";
 import * as schema from "../src/db/schema.ts";
-import { fakeBreachCheck, makeTestApp, post } from "./helpers/testApp.ts";
+import { ana, ben, fakeBreachCheck, makeTestApp, post, signedIn } from "./helpers/testApp.ts";
 
 type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
 
-const ana = { name: "Ana", email: "ana@example.com", password: "a-long-test-password", hasAgreed: true };
-const ben = { name: "Ben", email: "ben@example.com", password: "another-test-password", hasAgreed: true };
 const signInAgain = { message: "Sign in again." };
 
 const fullProfile = {
@@ -16,15 +14,6 @@ const fullProfile = {
   mobile: "+63 917 555 0142",
   emergencyContact: { name: "Maria Santos", mobile: "0917-555-0198" },
 };
-
-/** Signs a person up, confirms the email, signs in, and returns their token and id. */
-async function signedIn({ app, db }: TestApp, person = ana) {
-  await post(app, "/auth/sign-up", person);
-  await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.email, person.email));
-  const response = await post(app, "/auth/sign-in", { email: person.email, password: person.password });
-  const { accessToken, user } = (await response.json()) as { accessToken: string; user: { id: string } };
-  return { token: accessToken, id: user.id };
-}
 
 /** A request the way the app makes it: JSON, with the bearer token when there is one. */
 function call(app: TestApp["app"], method: string, path: string, token?: string, body?: unknown) {

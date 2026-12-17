@@ -8,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -191,9 +192,12 @@ export const eventRole = pgTable(
   (table) => [primaryKey({ columns: [table.eventId, table.id] }), check("event_role_slots_check", sql`${table.slots} >= 0`)],
 );
 
+/** Starts at 1001 so references are always at least 4 digits, without padding that could cut them. */
+export const registrationReference = pgSequence("registration_reference_seq", { startWith: 1001 });
+
 /**
  * A person's place on an event: one per person per event, gone with the
- * person. Story 6 writes these; story 5 only reads them.
+ * person.
  */
 export const registration = pgTable(
   "registration",
@@ -213,11 +217,39 @@ export const registration = pgTable(
     paid: boolean("paid").notNull().default(false),
     cancelNote: text("cancel_note"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The app's `Idempotency-Key`: the same person and key get this registration back. */
+    idempotencyKey: text("idempotency_key"),
+    /** The code a person writes in their payment message, such as "CD-0187". */
+    reference: text("reference")
+      .notNull()
+      .unique()
+      .default(sql`'CD-' || nextval('registration_reference_seq')`),
+    /** When the person said they sent the fee. A coordinator sets `paid`. */
+    paymentSentAt: timestamp("payment_sent_at", { withTimezone: true }),
   },
   (table) => [
     check("registration_status_check", sql`${table.status} in ('pending', 'going', 'waitlisted', 'cancelled')`),
     unique("registration_event_user_unique").on(table.eventId, table.userId),
+    unique("registration_user_key_unique").on(table.userId, table.idempotencyKey),
     foreignKey({ columns: [table.eventId, table.roleId], foreignColumns: [eventRole.eventId, eventRole.id] }),
     index("registration_user_idx").on(table.userId),
   ],
 );
+
+/**
+ * What a person typed when registering. Sensitive, so it has its own table:
+ * only the person (and, later, that trip's leads) reads it. Gone with the
+ * registration, which is gone with the person.
+ */
+export const registrationDetails = pgTable("registration_details", {
+  registrationId: text("registration_id")
+    .primaryKey()
+    .references(() => registration.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull(),
+  messenger: text("messenger"),
+  emergencyName: text("emergency_name").notNull(),
+  emergencyPhone: text("emergency_phone").notNull(),
+  /** Health or other notes for the coordinators. */
+  notes: text("notes"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
