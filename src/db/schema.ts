@@ -1,4 +1,19 @@
-import { bigint, boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  doublePrecision,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+} from "drizzle-orm/pg-core";
 
 // better-auth's tables. Field names (the object keys) must match what better-auth expects
 // (`getAuthTables` in better-auth/db); column names are Postgres-style snake_case.
@@ -101,3 +116,108 @@ export const throttle = pgTable("throttle", {
   count: integer("count").notNull(),
   windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
 });
+
+/**
+ * A trip or camp, entered by an admin. `publishedAt` null is a draft, which the
+ * app never sees. Money is in centavos (`feeMinor`); no fee means free.
+ */
+export const event = pgTable(
+  "event",
+  {
+    /** A short readable slug such as "behia", chosen by the admin. */
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["trip", "camp"] }).notNull(),
+    title: text("title").notNull(),
+    place: text("place"),
+    travelTime: text("travel_time"),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    feeMinor: integer("fee_minor"),
+    feeCurrency: text("fee_currency").notNull().default("PHP"),
+    /** Null means no limit. */
+    capacity: integer("capacity"),
+    /** An admin stopped registration early. */
+    closed: boolean("closed").notNull().default(false),
+    heroImageUrl: text("hero_image_url"),
+    summary: text("summary").notNull().default(""),
+    background: text("background").notNull().default(""),
+    /** How many people live in the place, for "1,200 people". */
+    people: integer("people"),
+    locationName: text("location_name"),
+    locationArea: text("location_area"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    covers: jsonb("covers").$type<{ id: string; name: string; icon?: string }[]>().notNull().default([]),
+    notCovered: text("not_covered"),
+    bringList: text("bring_list").array().notNull().default(sql`'{}'::text[]`),
+    /** Only photos with recorded consent are ever sent. */
+    photos: jsonb("photos").$type<{ url: string; hasConsent: boolean }[]>().notNull().default([]),
+    /** Sent only to people who are going. */
+    meetupPoint: text("meetup_point"),
+    meetupTime: text("meetup_time"),
+    waiverText: text("waiver_text"),
+    waiverPdfUrl: text("waiver_pdf_url"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (table) => [
+    // `enum` above only checks TypeScript; these checks hold in the database too.
+    // The app can only open ids up to 100 characters (`GET /events/{id}`).
+    check("event_id_check", sql`length(${table.id}) between 1 and 100`),
+    check("event_kind_check", sql`${table.kind} in ('trip', 'camp')`),
+    check("event_capacity_check", sql`${table.capacity} >= 0`),
+    check("event_fee_check", sql`${table.feeMinor} >= 0`),
+    check("event_latitude_check", sql`${table.latitude} between -90 and 90`),
+    check("event_longitude_check", sql`${table.longitude} between -180 and 180`),
+    check("event_dates_check", sql`${table.endsAt} >= ${table.startsAt}`),
+    index("event_published_starts_idx").on(table.publishedAt, table.startsAt),
+  ],
+);
+
+/** A job on an event ("Kids' camp", "Cooking"), shown in `position` order. */
+export const eventRole = pgTable(
+  "event_role",
+  {
+    eventId: text("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    name: text("name").notNull(),
+    summary: text("summary").notNull().default(""),
+    icon: text("icon"),
+    /** Null means no limit. */
+    slots: integer("slots"),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.eventId, table.id] }), check("event_role_slots_check", sql`${table.slots} >= 0`)],
+);
+
+/**
+ * A person's place on an event: one per person per event, gone with the
+ * person. Story 6 writes these; story 5 only reads them.
+ */
+export const registration = pgTable(
+  "registration",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => event.id),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    roleId: text("role_id"),
+    status: text("status", { enum: ["pending", "going", "waitlisted", "cancelled"] }).notNull(),
+    waiverSigned: boolean("waiver_signed").notNull().default(false),
+    paid: boolean("paid").notNull().default(false),
+    cancelNote: text("cancel_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("registration_status_check", sql`${table.status} in ('pending', 'going', 'waitlisted', 'cancelled')`),
+    unique("registration_event_user_unique").on(table.eventId, table.userId),
+    foreignKey({ columns: [table.eventId, table.roleId], foreignColumns: [eventRole.eventId, eventRole.id] }),
+    index("registration_user_idx").on(table.userId),
+  ],
+);

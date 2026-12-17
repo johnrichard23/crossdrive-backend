@@ -277,6 +277,7 @@ describe("GET /me/export", () => {
       emergencyContact: { name: "Maria Santos", mobile: "09175550198" },
       signInMethods: [{ method: "credential", addedAt: expect.any(String) }],
       sessions: [{ startedAt: expect.any(String), expiresAt: expect.any(String) }],
+      registrations: [],
     });
     const text = JSON.stringify(data);
     expect(text).not.toContain(token);

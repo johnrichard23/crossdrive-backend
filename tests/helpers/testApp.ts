@@ -4,6 +4,7 @@ import { accountRoutes } from "../../src/account/routes.ts";
 import { createApp } from "../../src/app.ts";
 import { createAuth, inBackground } from "../../src/auth/auth.ts";
 import { authRoutes } from "../../src/auth/routes.ts";
+import { eventRoutes } from "../../src/events/routes.ts";
 import type { Config } from "../../src/config.ts";
 import type { SendEmail } from "../../src/email.ts";
 import { providerSettings } from "./fakeProviders.ts";
@@ -70,6 +71,7 @@ export async function makeTestApp({ sendEmail, config = testConfig }: { sendEmai
   backgroundOf.set(app, background);
   app.route("/auth", authRoutes(auth, db));
   app.route("/me", accountRoutes(auth, db));
+  app.route("/events", eventRoutes(auth, db));
   return { app, db, auth, outbox };
 }
 

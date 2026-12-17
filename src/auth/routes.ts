@@ -107,9 +107,9 @@ const knownErrors: Record<string, [400 | 401 | 403, string]> = {
 };
 
 /** The 429 reply; `Retry-After` says how many seconds to wait. */
-function tooManyTries(retryAfter: number | string) {
+export function tooManyTries(retryAfter: number | string, message = "Too many tries. Try again later.") {
   return new HTTPException(429, {
-    message: "Too many tries. Try again later.",
+    message,
     res: new Response(null, { headers: { "Retry-After": String(retryAfter) } }),
   });
 }
@@ -191,7 +191,7 @@ function tokensReply(token: string, expiresIn: number, user: { id: string; name:
  * added. Earlier entries come from the caller and can be made up.
  * shortcut: assumes exactly one proxy in front of us; check on the first Render deploy.
  */
-function clientIp(forwardedFor: string | undefined) {
+export function clientIp(forwardedFor: string | undefined) {
   return forwardedFor?.split(",").at(-1)?.trim() || undefined;
 }
 
@@ -206,11 +206,20 @@ function bearerToken(header: string | undefined) {
  * an id in the URL or body is never trusted.
  */
 export async function signedInUser(auth: Auth, c: Context) {
+  const user = await optionalUser(auth, c);
+  if (!user) throw new HTTPException(401, { message: "Sign in again." });
+  return user;
+}
+
+/**
+ * The signed-in person, or null for a guest: for public reads that add the
+ * caller's own details. A missing or dead token is a guest, not an error.
+ */
+export async function optionalUser(auth: Auth, c: Context) {
   const token = bearerToken(c.req.header("Authorization"));
   // A database error must stay a 500: the app reads a 401 as "signed out".
   const session = token ? await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${token}` }) }) : null;
-  if (!session) throw new HTTPException(401, { message: "Sign in again." });
-  return session.user;
+  return session?.user ?? null;
 }
 
 /** The app-shaped auth routes the iOS app calls (`/auth/...`). */

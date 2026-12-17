@@ -94,6 +94,7 @@ export function accountRoutes(auth: Auth, db: Db) {
     const [contact] = await db.select().from(schema.emergencyContact).where(eq(schema.emergencyContact.userId, id));
     const methods = await db.select().from(schema.account).where(eq(schema.account.userId, id));
     const sessions = await db.select().from(schema.session).where(eq(schema.session.userId, id));
+    const registrations = await db.select().from(schema.registration).where(eq(schema.registration.userId, id));
     c.header("Content-Disposition", 'attachment; filename="crossdrive-data.json"');
     return c.json({
       exportedAt: new Date().toISOString(),
@@ -109,6 +110,15 @@ export function accountRoutes(auth: Auth, db: Db) {
       emergencyContact: contact ? { name: contact.name, mobile: contact.mobile } : null,
       signInMethods: methods.map((method) => ({ method: method.providerId, addedAt: method.createdAt })),
       sessions: sessions.map((session) => ({ startedAt: session.createdAt, expiresAt: session.expiresAt })),
+      registrations: registrations.map((r) => ({
+        event: r.eventId,
+        role: r.roleId,
+        status: r.status,
+        waiverSigned: r.waiverSigned,
+        paid: r.paid,
+        cancelNote: r.cancelNote,
+        registeredAt: r.createdAt,
+      })),
     });
   });
 

@@ -29,6 +29,13 @@
       "when": 1797497735145,
       "tag": "0003_account",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797507448423,
+      "tag": "0004_events",
+      "breakpoints": true
     }
   ]
 }
