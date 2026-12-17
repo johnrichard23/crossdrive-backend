@@ -3,9 +3,14 @@ import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { throttle } from "../db/schema.ts";
 
-/** A counter name for one person and one purpose. The email is hashed, never stored. */
+/** A counter name for one purpose and one value. The value is hashed, never stored. */
+export function hashedKey(purpose: string, value: string) {
+  return `${purpose}:${createHash("sha256").update(value).digest("hex")}`;
+}
+
+/** A counter name for one person and one purpose: any capitals or spaces count as the same email. */
 export function emailKey(purpose: string, email: string) {
-  return `${purpose}:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
+  return hashedKey(purpose, email.trim().toLowerCase());
 }
 
 /**

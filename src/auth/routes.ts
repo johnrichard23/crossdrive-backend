@@ -12,7 +12,7 @@ import {
   resetLinkExpiredPage,
   tooManyTriesPage,
 } from "./pages.ts";
-import { clearCount, countEvent, emailKey, secondsToWait } from "./throttle.ts";
+import { clearCount, countEvent, emailKey, hashedKey, secondsToWait } from "./throttle.ts";
 
 /** Wrong passwords allowed per account in an hour, whatever IPs they come from. */
 const SIGN_IN_FAILURES_PER_HOUR = 10;
@@ -42,6 +42,56 @@ const signInBody = z.object({
   email,
   password: z.string("Enter your password.").min(1, "Enter your password.").max(128, "Enter your password."),
 });
+
+const socialBody = z.object({
+  provider: z.enum(["apple", "facebook", "google"], "Choose Apple, Facebook or Google."),
+  idToken: z.object(
+    {
+      token: z.string("Sign in again.").min(1, "Sign in again.").max(10_000, "Sign in again."),
+      nonce: z.string().max(200).optional(),
+      // Facebook's classic access token, when it gave no identity token.
+      accessToken: z.string().max(10_000).optional(),
+    },
+    "Sign in again.",
+  ),
+});
+
+const tokenRefused = "We couldn't sign you in with that account. Try again.";
+
+// One message for "confirm your new account" and "this email has an account":
+// two would tell anyone with a matching Facebook account who has signed up here.
+const checkEmailOrSignIn = "Check your email for a link from us, or sign in the way you did before.";
+
+/** What we answer for better-auth's social sign-in errors. 400s carry words the app shows. */
+const socialErrors: Record<string, [400 | 401, string]> = {
+  PROVIDER_NOT_FOUND: [400, "This sign-in option isn't available yet."],
+  EMAIL_NOT_VERIFIED: [400, checkEmailOrSignIn],
+  OAUTH_LINK_ERROR: [400, checkEmailOrSignIn],
+  USER_EMAIL_NOT_FOUND: [400, "That account didn't share an email. Sign up with your email instead."],
+  INVALID_TOKEN: [401, tokenRefused],
+  FAILED_TO_GET_USER_INFO: [401, tokenRefused],
+};
+
+/** A signed identity token (JWT) has three dot-separated parts; Facebook's classic token doesn't. */
+const isIdentityToken = (token: string) => token.split(".").length === 3;
+
+/** How long an identity token is accepted after it was issued, and remembered as used. */
+const IDENTITY_TOKEN_SECONDS = 60 * 60;
+
+/**
+ * Whether an identity token was issued within the last hour (with 60 s for
+ * clocks that disagree). Read before the signature is checked: a changed date
+ * breaks the signature, so better-auth refuses it after this anyway. Apple and
+ * Google already allow an hour; Facebook's check has no limit of its own.
+ */
+function issuedRecently(token: string) {
+  try {
+    const { iat } = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as { iat?: unknown };
+    return typeof iat === "number" && Date.now() / 1000 - iat < IDENTITY_TOKEN_SECONDS + 60;
+  } catch {
+    return false;
+  }
+}
 
 const refreshBody = z.object({
   refreshToken: z.string("Sign in again.").min(1, "Sign in again."),
@@ -184,6 +234,36 @@ export function authRoutes(auth: Auth, db: Db) {
     const token = response.headers.get("set-auth-token");
     if (!token) throw new Error("better-auth sign-in gave no token");
     const { user } = (await response.json()) as { user: { id: string; name: string } };
+    return c.json(tokensReply(token, SESSION_SECONDS, user));
+  });
+
+  // Apple, Facebook or Google: the app sends the token the provider gave it.
+  routes.post("/sign-in/social", async (c) => {
+    const { provider, idToken } = parse(socialBody, await c.req.json());
+    const identity = isIdentityToken(idToken.token);
+    if (identity && !issuedRecently(idToken.token)) throw new HTTPException(401, { message: tokenRefused });
+    const response = await authRequest(auth, "/sign-in/social", {
+      body: { provider, idToken },
+      ip: clientIp(c.req.header("X-Forwarded-For")),
+    });
+    if (response.status === 429) throw tooManyTries(response.headers.get("X-Retry-After") ?? 60);
+    if (!response.ok) {
+      const error = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
+      // OAUTH_LINK_ERROR also covers database trouble; only "not linked" is the person's to fix.
+      const code = error.code === "OAUTH_LINK_ERROR" && error.message !== "account not linked" ? undefined : error.code;
+      const known = code ? socialErrors[code] : undefined;
+      if (known) throw new HTTPException(known[0], { message: known[1] });
+      throw new Error(`better-auth /sign-in/social answered ${response.status}`);
+    }
+    const { token, user } = (await response.json()) as { token: string; user: { id: string; name: string } };
+    // Each identity token signs in once. The app makes the nonce, so it can't stop
+    // someone who copied a token from replaying it; this can. Counted only once
+    // the token checked out, so junk writes nothing and a failed try can be
+    // retried. Classic Facebook tokens are reused by design; Facebook checks each one.
+    if (identity && (await countEvent(db, hashedKey("identity-token", idToken.token), IDENTITY_TOKEN_SECONDS + 120)) > 1) {
+      await authRequest(auth, "/sign-out", { token, body: {} });
+      throw new HTTPException(401, { message: tokenRefused });
+    }
     return c.json(tokensReply(token, SESSION_SECONDS, user));
   });
 

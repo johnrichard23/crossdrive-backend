@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createEmailVerificationToken } from "better-auth/api";
 import { bearer } from "better-auth/plugins/bearer";
@@ -41,7 +41,20 @@ export function createAuth(config: Config, db: Db, sendEmail: SendEmail, runInBa
     });
   };
 
+  /**
+   * A Facebook link made before anyone proved the email came from a Facebook
+   * account showing that email, which may not be its owner's. Once the inbox
+   * owner turns up another way (sign-up, password reset), the link goes.
+   */
+  const dropUnprovenFacebook = async (user: { id: string; emailVerified: boolean }) => {
+    if (user.emailVerified) return;
+    await db
+      .delete(schema.account)
+      .where(and(eq(schema.account.userId, user.id), eq(schema.account.providerId, "facebook")));
+  };
+
   return betterAuth({
+    socialProviders: socialProviders(config),
     secret: config.authSecret,
     baseURL: config.appOrigin,
     basePath: "/auth/internal",
@@ -62,6 +75,7 @@ export function createAuth(config: Config, db: Db, sendEmail: SendEmail, runInBa
       // Someone signed up with an email that already has an account.
       onExistingUserSignUp: async ({ user }) =>
         runInBackground(async () => {
+          await dropUnprovenFacebook(user);
           // At most one email an hour, however often someone tries: no inbox flooding.
           if (!(await underHourlyLimit("sign-up-email", user.email, 1))) return;
           if (!user.emailVerified) {
@@ -102,6 +116,8 @@ export function createAuth(config: Config, db: Db, sendEmail: SendEmail, runInBa
       // ...lifts the "too many wrong passwords" lock, so the owner can sign in at once,
       // and confirms the email: the link could only be opened from that inbox.
       onPasswordReset: async ({ user }) => {
+        // `user` is as it was before the reset, so this sees whether the email was proved yet.
+        await dropUnprovenFacebook(user);
         await clearCount(db, emailKey("sign-in-failures", user.email));
         await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, user.id));
       },
@@ -142,6 +158,7 @@ export function createAuth(config: Config, db: Db, sendEmail: SendEmail, runInBa
         // Each inbox has its own limit in the email senders above.
         "/request-password-reset": { window: 60, max: 30 },
         "/send-verification-email": { window: 60, max: 30 },
+        "/sign-in/social": { window: 60, max: 30 },
       },
     },
     plugins: [bearer(), haveIBeenPwned()],
@@ -149,6 +166,31 @@ export function createAuth(config: Config, db: Db, sendEmail: SendEmail, runInBa
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * Apple, Facebook and Google, each only when its settings are there. The app
+ * signs in on the phone and sends us the provider's signed identity token;
+ * better-auth checks its signature, issuer, audience, expiry and nonce.
+ *
+ * Every provider sets `requireEmailVerification`: an email the provider hasn't
+ * confirmed gets our confirm link before any session, and is never joined to an
+ * account that already has it. Apple and Google confirm emails in the token;
+ * Facebook never says so, so a new Facebook person always confirms first.
+ */
+function socialProviders({ appleBundleIds, facebookAppId, facebookAppSecret, googleClientIds }: Config) {
+  return {
+    ...(appleBundleIds.length > 0 && {
+      apple: { clientId: appleBundleIds[0] ?? "", audience: appleBundleIds, requireEmailVerification: true },
+    }),
+    ...(facebookAppId &&
+      facebookAppSecret && {
+        facebook: { clientId: facebookAppId, clientSecret: facebookAppSecret, requireEmailVerification: true },
+      }),
+    ...(googleClientIds.length > 0 && {
+      google: { clientId: googleClientIds, requireEmailVerification: true },
+    }),
+  };
+}
 
 /**
  * Prints better-auth's warnings and errors without personal data. An error's

@@ -38,7 +38,29 @@ describe("loadConfig", () => {
       port: 8080,
       resendApiKey: "re_test_key",
       emailFrom: "Crossdrive <hello@example.org>",
+      appleBundleIds: [],
+      facebookAppId: undefined,
+      facebookAppSecret: undefined,
+      googleClientIds: [],
     });
+  });
+
+  test("reads comma-separated bundle and client ids, ignoring spaces and blanks", () => {
+    const config = loadConfig(validEnv({ APPLE_BUNDLE_IDS: "org.app, org.app.debug,", GOOGLE_CLIENT_IDS: "g1" }));
+
+    expect(config.appleBundleIds).toEqual(["org.app", "org.app.debug"]);
+    expect(config.googleClientIds).toEqual(["g1"]);
+  });
+
+  test.each([
+    ["an app id without its secret", { FACEBOOK_APP_ID: "123" }],
+    ["a secret without its app id", { FACEBOOK_APP_SECRET: "s3cret-value" }],
+  ])("rejects Facebook with %s, without printing the secret", (_, overrides) => {
+    const error = errorFrom(validEnv(overrides));
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toContain("FACEBOOK_APP_SECRET");
+    expect((error as Error).message).not.toContain("s3cret-value");
   });
 
   test("defaults the port to 3000", () => {
