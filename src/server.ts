@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth/auth.ts";
+import { deleteFinishedTripReceipts } from "./account/receipts.ts";
 import { accountRoutes } from "./account/routes.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { eventRoutes } from "./events/routes.ts";
@@ -20,6 +21,12 @@ app.route("/events", eventRoutes(auth, db));
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);
 });
+
+// Receipts go once their trip is over: at start-up, then once a day.
+const deleteOldReceipts = () =>
+  deleteFinishedTripReceipts(db).catch((error) => console.error("Receipt clean-up failed:", error instanceof Error ? error.name : "unknown"));
+void deleteOldReceipts();
+setInterval(deleteOldReceipts, 24 * 60 * 60 * 1000).unref();
 
 // Render sends SIGTERM before replacing the server: finish open requests, then exit.
 process.on("SIGTERM", () => {

@@ -3,6 +3,9 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { requestId, type RequestIdVariables } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
+import { maxReceiptBytes, receiptTooLarge } from "./account/receipts.ts";
+
+const receiptPath = /^\/me\/registrations\/[^/]+\/payment-sent$/;
 
 type Env = { Variables: RequestIdVariables };
 
@@ -12,12 +15,16 @@ export function createApp(): Hono<Env> {
 
   app.use(requestId());
   app.use(secureHeaders());
-  app.use(
-    bodyLimit({
-      maxSize: 1024 * 1024,
-      onError: (c) => c.json({ message: "That request is too large." }, 413),
-    }),
-  );
+  const jsonLimit = bodyLimit({
+    maxSize: 1024 * 1024,
+    onError: (c) => c.json({ message: "That request is too large." }, 413),
+  });
+  // A receipt upload is a file of up to 10 MB plus a few bytes of form around it.
+  const receiptLimit = bodyLimit({
+    maxSize: maxReceiptBytes + 64 * 1024,
+    onError: (c) => c.json({ message: receiptTooLarge }, 400),
+  });
+  app.use((c, next) => (receiptPath.test(c.req.path) ? receiptLimit : jsonLimit)(c, next));
 
   // Render calls this to check the server is up; it must answer fast and touch nothing.
   app.get("/health", (c) => c.json({ ok: true }));

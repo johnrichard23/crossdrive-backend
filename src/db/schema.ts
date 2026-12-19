@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  customType,
   bigint,
   boolean,
   check,
@@ -253,3 +254,28 @@ export const registrationDetails = pgTable("registration_details", {
   notes: text("notes"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Raw file bytes. */
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
+
+/**
+ * The receipt a person sent with "I've sent it": personal financial data.
+ * Only coordinators will read it. Gone with the registration (and so with the
+ * person), and deleted once the trip is over.
+ */
+export const paymentReceipt = pgTable(
+  "payment_receipt",
+  {
+    registrationId: text("registration_id")
+      .primaryKey()
+      .references(() => registration.id, { onDelete: "cascade" }),
+    /** Worked out from the file's first bytes, never from what the app says. */
+    contentType: text("content_type").notNull(),
+    data: bytea("data").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("payment_receipt_type_check", sql`${table.contentType} in ('image/jpeg', 'image/png', 'application/pdf')`),
+    check("payment_receipt_size_check", sql`octet_length(${table.data}) between 1 and 10485760`),
+  ],
+);
