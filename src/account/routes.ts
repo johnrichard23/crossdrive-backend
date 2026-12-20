@@ -124,6 +124,8 @@ export function accountRoutes(auth: Auth, db: Db) {
         waiverSigned: r.waiverSigned,
         paid: r.paid,
         paymentSentAt: r.paymentSentAt,
+        packed: r.packed,
+        remindNightBefore: r.remindNightBefore,
         cancelNote: r.cancelNote,
         registeredAt: r.createdAt,
         details: details && {

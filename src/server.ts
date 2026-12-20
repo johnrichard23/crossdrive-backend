@@ -1,3 +1,4 @@
+import { tripRoutes } from "./trips/routes.ts";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth/auth.ts";
@@ -16,6 +17,7 @@ const auth = createAuth(config, db, resendSender(config.resendApiKey, config.ema
 const app = createApp();
 app.route("/auth", authRoutes(auth, db));
 app.route("/me", accountRoutes(auth, db));
+app.route("/me", tripRoutes(auth, db));
 app.route("/events", eventRoutes(auth, db));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {

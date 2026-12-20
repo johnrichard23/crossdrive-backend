@@ -40,6 +40,14 @@ export const behia = {
   ],
   meetupPoint: "Magallanes port",
   meetupTime: "5:30 AM",
+  meetupAt: new Date("2026-12-11T21:30:00Z"),
+  meetupLatitude: 12.827,
+  meetupLongitude: 123.836,
+  payBy: new Date("2026-12-11T16:00:00Z"),
+  leadName: "Mark",
+  leadPhone: "09171234567",
+  schedulePublished: true,
+  scheduleUpdatedAt: new Date("2026-11-30T22:10:00Z"),
   waiverText: "The waiver text from CrossDrive Missions goes here.",
   waiverPdfUrl: "https://files.example.org/behia-waiver.pdf",
   publishedAt: published,
@@ -52,6 +60,33 @@ export const behiaRoles = [
   { eventId: "behia", id: "cooking", name: "Cooking", summary: "Cook and eat with the families", icon: "cooking", slots: 4, position: 2 },
   { eventId: "behia", id: "film", name: "Film crew", summary: "Help local youth make a short film", icon: "film", slots: 2, position: 3 },
 ] satisfies (typeof schema.eventRole.$inferInsert)[];
+
+/** Two of Behia's schedule items (`SampleStub.behiaSchedule`), entered out of order. */
+export const behiaSchedule = [
+  {
+    eventId: "behia",
+    id: "film",
+    startsAt: new Date("2026-12-12T02:45:00Z"),
+    endsAt: new Date("2026-12-12T04:00:00Z"),
+    title: "Film workshop with the youth",
+    summary: "We teach three local youth to shoot and edit a short film about Behia.",
+    place: "Behia school",
+    latitude: 12.841,
+    longitude: 123.859,
+    roleId: "film",
+    bring: "The camera kit and spare batteries.",
+    askName: "Mark",
+    askPhone: "09171234567",
+    movedFrom: new Date("2026-12-12T02:30:00Z"),
+  },
+  {
+    eventId: "behia",
+    id: "boat",
+    startsAt: new Date("2026-12-11T22:00:00Z"),
+    title: "Boat to Bagatao Island",
+    place: "Magallanes port",
+  },
+] satisfies (typeof schema.scheduleItem.$inferInsert)[];
 
 /** Every other sample: two more that show, and four that must never show. */
 const others = [
@@ -97,6 +132,7 @@ const others = [
 export async function addSampleEvents(db: Db) {
   await db.insert(schema.event).values([behia, ...others]);
   await db.insert(schema.eventRole).values(behiaRoles);
+  await db.insert(schema.scheduleItem).values(behiaSchedule);
   await db.insert(schema.eventRole).values([
     { eventId: "bulan", id: "kids", name: "Kids' camp", summary: "Songs, stories and games", icon: "kids", position: 1 },
   ]);

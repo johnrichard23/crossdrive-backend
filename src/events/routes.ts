@@ -20,7 +20,7 @@ export const eventReadsPerMinute = 120;
 /** When an event is over: its end time, or for a one-day event the end of its Manila day. */
 export const endsAt = sql`coalesce(${event.endsAt}, (date_trunc('day', ${event.startsAt} at time zone 'Asia/Manila') + interval '1 day') at time zone 'Asia/Manila')`;
 
-const published = (now: Date) => and(isNotNull(event.publishedAt), lte(event.publishedAt, now));
+export const published = (now: Date) => and(isNotNull(event.publishedAt), lte(event.publishedAt, now));
 
 /** What the list shows: published and not yet over. */
 const visible = (now: Date) => and(published(now), gt(endsAt, now));
@@ -59,7 +59,7 @@ function registrationProblem(form: RegistrationForm, kind: "trip" | "camp", role
 const textOrNull = (text: string | null | undefined) => text?.trim() || null;
 
 /** ISO 8601 without milliseconds: the app's `.iso8601` date parser rejects them. */
-const iso = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
+export const iso = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** The app's `EventDTO`. Missing values are left out, not sent as null. */
 function card(row: EventRow, taken: number, now: Date) {
@@ -242,6 +242,8 @@ export function eventRoutes(auth: Auth, db: Db) {
         paid: false,
         cancelNote: null,
         paymentSentAt: null,
+        packed: [],
+        remindNightBefore: true,
       };
       // A cancelled registration is reused (one row per person per event), as a new
       // registration: a new reference, so an old refunded payment can't be mistaken for it.
