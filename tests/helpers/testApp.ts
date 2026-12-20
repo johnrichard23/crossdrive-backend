@@ -1,3 +1,4 @@
+import { tripRoutes } from "../../src/trips/routes.ts";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { vi } from "vitest";
@@ -78,6 +79,7 @@ export async function makeTestApp({
   backgroundOf.set(app, background);
   app.route("/auth", authRoutes(auth, db));
   app.route("/me", accountRoutes(auth, db));
+  app.route("/me", tripRoutes(auth, db));
   app.route("/events", eventRoutes(auth, db));
   return { app, db, auth, outbox };
 }

@@ -50,6 +50,13 @@
       "when": 1797608647921,
       "tag": "0006_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797778494151,
+      "tag": "0007_my_trips",
+      "breakpoints": true
     }
   ]
 }

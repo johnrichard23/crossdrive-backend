@@ -160,6 +160,18 @@ export const event = pgTable(
     waiverText: text("waiver_text"),
     waiverPdfUrl: text("waiver_pdf_url"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** My Trips: the last day to pay the fee. */
+    payBy: timestamp("pay_by", { withTimezone: true }),
+    /** My Trips: who volunteers contact. The phone goes only to people going. */
+    leadName: text("lead_name"),
+    leadPhone: text("lead_phone"),
+    /** My Trips: when and where to meet, for people going. */
+    meetupAt: timestamp("meetup_at", { withTimezone: true }),
+    meetupLatitude: doublePrecision("meetup_latitude"),
+    meetupLongitude: doublePrecision("meetup_longitude"),
+    /** The schedule shows once a coordinator publishes it. */
+    schedulePublished: boolean("schedule_published").notNull().default(false),
+    scheduleUpdatedAt: timestamp("schedule_updated_at", { withTimezone: true }),
   },
   (table) => [
     // `enum` above only checks TypeScript; these checks hold in the database too.
@@ -227,6 +239,10 @@ export const registration = pgTable(
       .default(sql`'CD-' || nextval('registration_reference_seq')`),
     /** When the person said they sent the fee. A coordinator sets `paid`. */
     paymentSentAt: timestamp("payment_sent_at", { withTimezone: true }),
+    /** Ids of the bring-list items the person ticked on My Trips. */
+    packed: text("packed").array().notNull().default(sql`'{}'::text[]`),
+    /** The night-before push (story 14). On unless the person turns it off. */
+    remindNightBefore: boolean("remind_night_before").notNull().default(true),
   },
   (table) => [
     check("registration_status_check", sql`${table.status} in ('pending', 'going', 'waitlisted', 'cancelled')`),
@@ -277,5 +293,36 @@ export const paymentReceipt = pgTable(
   (table) => [
     check("payment_receipt_type_check", sql`${table.contentType} in ('image/jpeg', 'image/png', 'application/pdf')`),
     check("payment_receipt_size_check", sql`octet_length(${table.data}) between 1 and 10485760`),
+  ],
+);
+
+/** One entry of a trip's day-by-day schedule, shown to people going. */
+export const scheduleItem = pgTable(
+  "schedule_item",
+  {
+    eventId: text("event_id")
+      .notNull()
+      .references(() => event.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    title: text("title").notNull(),
+    summary: text("summary"),
+    place: text("place"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    /** The team this part is for, if only one. */
+    roleId: text("role_id"),
+    /** What to bring to this part. */
+    bring: text("bring"),
+    /** Who to ask about this part. */
+    askName: text("ask_name"),
+    askPhone: text("ask_phone"),
+    /** The old start time, when this part moved. */
+    movedFrom: timestamp("moved_from", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.id] }),
+    foreignKey({ columns: [table.eventId, table.roleId], foreignColumns: [eventRole.eventId, eventRole.id] }),
   ],
 );
