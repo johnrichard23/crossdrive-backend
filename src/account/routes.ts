@@ -3,10 +3,12 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Auth } from "../auth/auth.ts";
-import { signedInUser } from "../auth/routes.ts";
+import { signedInUser, tooManyTries } from "../auth/routes.ts";
+import { countEvent, hashedKey, secondsToWait } from "../auth/throttle.ts";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { mobileProblem, normalizedMobile } from "./mobile.ts";
+import { maxReceiptBytes, receiptTooLarge, receiptType, receiptUploadsPer10Minutes } from "./receipts.ts";
 
 /** What `PATCH /me` accepts: exactly the app's Edit profile fields. Anything else is ignored. */
 const profileBody = z.object({
@@ -135,21 +137,47 @@ export function accountRoutes(auth: Auth, db: Db) {
     });
   });
 
-  // The person says they sent the fee. Only a coordinator marks it paid.
+  // The person says they sent the fee, with the receipt. Only a coordinator marks it paid.
   routes.post("/registrations/:id/payment-sent", async (c) => {
     const { id } = await signedInUser(auth, c);
-    const [marked] = await db
-      .update(schema.registration)
-      .set({ paymentSentAt: sql`coalesce(${schema.registration.paymentSentAt}, now())` })
-      .where(
-        and(
-          eq(schema.registration.id, c.req.param("id")),
-          eq(schema.registration.userId, id),
-          // Only someone with a place pays; the waiting list and cancelled don't.
-          inArray(schema.registration.status, ["pending", "going"]),
-        ),
-      )
-      .returning({ id: schema.registration.id });
+    // Counted before the file is read, so a flood of uploads can't fill the server's memory.
+    const uploads = hashedKey("receipt-upload", id);
+    if ((await countEvent(db, uploads, 10 * 60)) > receiptUploadsPer10Minutes) {
+      throw tooManyTries(await secondsToWait(db, uploads, receiptUploadsPer10Minutes, 10 * 60));
+    }
+    const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+    const file = form.receipt;
+    if (!(file instanceof File)) throw new HTTPException(400, { message: "Add your receipt." });
+    if (file.size > maxReceiptBytes) throw new HTTPException(400, { message: receiptTooLarge });
+    const data = new Uint8Array(await file.arrayBuffer());
+    const contentType = receiptType(data);
+    if (!contentType) throw new HTTPException(400, { message: "Choose a screenshot or a PDF." });
+
+    const marked = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.registration)
+        .set({ paymentSentAt: sql`coalesce(${schema.registration.paymentSentAt}, now())` })
+        .where(
+          and(
+            eq(schema.registration.id, c.req.param("id")),
+            eq(schema.registration.userId, id),
+            // Only someone with a place pays; the waiting list and cancelled don't.
+            inArray(schema.registration.status, ["pending", "going"]),
+          ),
+        )
+        .returning({ id: schema.registration.id });
+      if (row) {
+        // A second send replaces the receipt; the file name is never kept.
+        await tx
+          .insert(schema.paymentReceipt)
+          .values({ registrationId: row.id, contentType, data })
+          .onConflictDoUpdate({
+            target: schema.paymentReceipt.registrationId,
+            set: { contentType, data, sentAt: sql`now()` },
+          });
+      }
+      return row;
+    });
     if (!marked) throw new HTTPException(404, { message: "We couldn't find that registration." });
     return c.json({});
   });

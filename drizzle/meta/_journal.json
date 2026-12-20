@@ -43,6 +43,13 @@
       "when": 1797515956357,
       "tag": "0005_registrations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797608647921,
+      "tag": "0006_receipts",
+      "breakpoints": true
     }
   ]
 }

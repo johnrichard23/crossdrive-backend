@@ -18,7 +18,7 @@ const holdsPlace = inArray(registration.status, ["pending", "going"]);
 export const eventReadsPerMinute = 120;
 
 /** When an event is over: its end time, or for a one-day event the end of its Manila day. */
-const endsAt = sql`coalesce(${event.endsAt}, (date_trunc('day', ${event.startsAt} at time zone 'Asia/Manila') + interval '1 day') at time zone 'Asia/Manila')`;
+export const endsAt = sql`coalesce(${event.endsAt}, (date_trunc('day', ${event.startsAt} at time zone 'Asia/Manila') + interval '1 day') at time zone 'Asia/Manila')`;
 
 const published = (now: Date) => and(isNotNull(event.publishedAt), lte(event.publishedAt, now));
 

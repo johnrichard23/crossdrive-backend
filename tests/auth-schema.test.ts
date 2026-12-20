@@ -21,6 +21,7 @@ test("migrations create better-auth's tables and our own", async () => {
       "emergency_contact",
       "event",
       "event_role",
+      "payment_receipt",
       "rate_limit",
       "registration",
       "registration_details",

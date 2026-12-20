@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { deleteFinishedTripReceipts } from "../src/account/receipts.ts";
 import * as schema from "../src/db/schema.ts";
 import { addRegistrations, addSampleEvents, testNow } from "./helpers/sampleEvents.ts";
 import { ana, ben, fakeBreachCheck, makeTestApp, signedIn } from "./helpers/testApp.ts";
@@ -37,13 +38,27 @@ function register(app: TestApp["app"], eventId: string, body: unknown, token?: s
   });
 }
 
-function paymentSent(app: TestApp["app"], registrationId: string, token?: string) {
+/** Receipt files as their first bytes give them away; the rest is filler. */
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4]);
+const pdf = new TextEncoder().encode("%PDF-1.7 receipt");
+
+/** The app's `PaymentReceipt.multipartBody`: one file in the `receipt` field. */
+function receiptForm(bytes: Uint8Array<ArrayBuffer>, type = "image/jpeg", name = "receipt.jpg") {
+  const form = new FormData();
+  form.append("receipt", new File([bytes], name, { type }));
+  return form;
+}
+
+function paymentSent(app: TestApp["app"], registrationId: string, token?: string, body: BodyInit = receiptForm(jpeg)) {
   return app.request(`/me/registrations/${registrationId}/payment-sent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
-    body: "{}",
+    headers: { ...(token && { Authorization: `Bearer ${token}` }) },
+    body,
   });
 }
+
+const receipts = (testApp: TestApp) => testApp.db.select().from(schema.paymentReceipt);
 
 async function json(response: Response) {
   return (await response.json()) as Record<string, any>;
@@ -393,6 +408,139 @@ describe("POST /me/registrations/{id}/payment-sent", () => {
       expect(await response.json()).toEqual({ message: "We couldn't find that registration." });
     }
     expect((await rows(testApp)).every((row) => row.paymentSentAt === null)).toBe(true);
+    expect(await receipts(testApp)).toEqual([]);
+  });
+});
+
+describe("Payment receipts", () => {
+  test.each([
+    ["a screenshot", jpeg, "image/jpeg"],
+    ["a PNG", png, "image/png"],
+    ["a PDF", pdf, "application/pdf"],
+  ])("keeps %s, typed by its first bytes", async (_, bytes, type) => {
+    const testApp = await setUp();
+    const { id } = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+
+    // The app's label is ignored: the bytes say what the file is.
+    const response = await paymentSent(testApp.app, id, testApp.token, receiptForm(bytes, "application/octet-stream"));
+
+    expect(response.status).toBe(200);
+    const [receipt] = await receipts(testApp);
+    expect(receipt?.registrationId).toBe(id);
+    expect(receipt?.contentType).toBe(type);
+    expect(Buffer.from(receipt?.data ?? [])).toEqual(Buffer.from(bytes));
+  });
+
+  test("a missing receipt, another kind of file or an empty one is refused", async () => {
+    const testApp = await setUp();
+    const { id } = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+    const noFile = new FormData();
+    noFile.append("receipt", "not a file");
+    const gif = new TextEncoder().encode("GIF89a");
+
+    const missing = await paymentSent(testApp.app, id, testApp.token, new FormData());
+    const text = await paymentSent(testApp.app, id, testApp.token, noFile);
+    const jsonBody = await testApp.app.request(`/me/registrations/${id}/payment-sent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${testApp.token}` },
+      body: "{}",
+    });
+    const wrongKind = await paymentSent(testApp.app, id, testApp.token, receiptForm(gif, "image/jpeg"));
+    const empty = await paymentSent(testApp.app, id, testApp.token, receiptForm(new Uint8Array()));
+
+    for (const response of [missing, text, jsonBody]) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ message: "Add your receipt." });
+    }
+    for (const response of [wrongKind, empty]) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ message: "Choose a screenshot or a PDF." });
+    }
+    expect((await rows(testApp))[0]?.paymentSentAt).toBeNull();
+    expect(await receipts(testApp)).toEqual([]);
+  });
+
+  test("a receipt over 10 MB is refused; exactly 10 MB is kept", async () => {
+    const testApp = await setUp();
+    const { id } = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+    const tenMB = new Uint8Array(10 * 1024 * 1024);
+    tenMB.set(jpeg);
+    const justOver = new Uint8Array(10 * 1024 * 1024 + 1);
+    justOver.set(jpeg);
+    const farOver = new Uint8Array(12 * 1024 * 1024);
+    farOver.set(jpeg);
+
+    const over = await paymentSent(testApp.app, id, testApp.token, receiptForm(justOver));
+    const wayOver = await paymentSent(testApp.app, id, testApp.token, receiptForm(farOver));
+
+    for (const response of [over, wayOver]) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ message: "Choose a file smaller than 10 MB." });
+    }
+    expect(await receipts(testApp)).toEqual([]);
+    expect((await paymentSent(testApp.app, id, testApp.token, receiptForm(tenMB))).status).toBe(200);
+  });
+
+  test("JSON routes keep their 1 MB limit", async () => {
+    const testApp = await setUp();
+    const response = await register(testApp.app, "behia", { ...tripForm, notes: "x".repeat(1024 * 1024) }, testApp.token);
+
+    expect(response.status).toBe(413);
+  });
+
+  test("sending again replaces the receipt and keeps the first time", async () => {
+    const testApp = await setUp();
+    const { id } = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+    await paymentSent(testApp.app, id, testApp.token, receiptForm(jpeg));
+    const [first] = await rows(testApp);
+    vi.setSystemTime(new Date("2026-12-02T00:00:00Z"));
+
+    await paymentSent(testApp.app, id, testApp.token, receiptForm(pdf, "application/pdf", "gcash.pdf"));
+
+    expect(await receipts(testApp)).toEqual([expect.objectContaining({ contentType: "application/pdf" })]);
+    expect((await rows(testApp))[0]?.paymentSentAt).toEqual(first?.paymentSentAt);
+  });
+
+  test("a sixth upload in 10 minutes waits, and isn't read", async () => {
+    const testApp = await setUp();
+    const { id } = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+    for (let i = 0; i < 5; i++) {
+      expect((await paymentSent(testApp.app, id, testApp.token, receiptForm(jpeg))).status).toBe(200);
+    }
+
+    const sixth = await paymentSent(testApp.app, id, testApp.token, receiptForm(pdf));
+
+    expect(sixth.status).toBe(429);
+    expect(Number(sixth.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(await receipts(testApp)).toEqual([expect.objectContaining({ contentType: "image/jpeg" })]);
+  });
+
+  test("deleting the account deletes the receipt", async () => {
+    const testApp = await setUp();
+    const { id } = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+    await paymentSent(testApp.app, id, testApp.token);
+
+    await testApp.app.request("/auth/delete-user", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${testApp.token}` },
+    });
+
+    expect(await receipts(testApp)).toEqual([]);
+  });
+
+  test("receipts are deleted once the trip is over, not before", async () => {
+    const testApp = await setUp();
+    const behia = await json(await register(testApp.app, "behia", tripForm, testApp.token));
+    const bulan = await json(await register(testApp.app, "bulan", tripForm, testApp.token));
+    await paymentSent(testApp.app, behia.id, testApp.token);
+    await paymentSent(testApp.app, bulan.id, testApp.token);
+    const [behiaEvent] = await testApp.db.select().from(schema.event).where(eq(schema.event.id, "behia"));
+
+    await deleteFinishedTripReceipts(testApp.db, new Date((behiaEvent?.endsAt?.getTime() ?? 0) - 1));
+    expect(await receipts(testApp)).toHaveLength(2);
+
+    await deleteFinishedTripReceipts(testApp.db, behiaEvent?.endsAt ?? new Date());
+    expect((await receipts(testApp)).map((receipt) => receipt.registrationId)).toEqual([bulan.id]);
   });
 });
 
