@@ -73,6 +73,7 @@ function card(row: EventRow, taken: number, now: Date) {
     startsAt: iso(row.startsAt),
     endsAt: row.endsAt ? iso(row.endsAt) : undefined,
     fee: row.feeMinor === null ? undefined : { amountMinor: row.feeMinor, currency: row.feeCurrency },
+    payBy: row.payBy ? iso(row.payBy) : undefined,
     capacity: row.capacity ?? undefined,
     registeredCount: taken,
     status,

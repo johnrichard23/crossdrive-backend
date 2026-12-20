@@ -33,6 +33,8 @@ const behiaCard = {
   startsAt: "2026-12-11T22:00:00Z",
   endsAt: "2026-12-14T10:00:00Z",
   fee: { amountMinor: 150000, currency: "PHP" },
+  // Ten hours before the start, as the sample sets it; an event without one leaves it out.
+  payBy: "2026-12-11T16:00:00Z",
   capacity: 34,
   registeredCount: 0,
   status: "open",
