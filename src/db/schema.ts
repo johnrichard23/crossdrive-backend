@@ -16,6 +16,9 @@ import {
   text,
   timestamp,
   unique,
+  serial,
+  uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 // better-auth's tables. Field names (the object keys) must match what better-auth expects
@@ -423,5 +426,84 @@ export const ministryPrayed = pgTable(
       "cascade",
     ),
     index("ministry_prayed_user_idx").on(table.userId),
+  ],
+);
+
+/**
+ * Where people send gifts and trip fees: one CrossDrive GCash number and,
+ * optionally, one bank account. Shown only once an admin verified it in the
+ * last 90 days. Database triggers (migration 0011) put any new or edited
+ * channel back to pending and write every change to `giving_channel_audit`.
+ */
+export const givingChannel = pgTable(
+  "giving_channel",
+  {
+    id: serial("id").primaryKey(),
+    kind: text("kind", { enum: ["gcash", "bank"] }).notNull(),
+    /** The GCash number or the bank account number, as people should type it. */
+    number: text("number").notNull(),
+    accountName: text("account_name").notNull().default("CrossDrive Missions"),
+    bankName: text("bank_name"),
+    /** `hidden` is for a channel someone reported, until an admin checks it. */
+    status: text("status", { enum: ["pending", "verified", "hidden"] }).notNull().default("pending"),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("giving_channel_kind_check", sql`${table.kind} in ('gcash', 'bank')`),
+    check("giving_channel_status_check", sql`${table.status} in ('pending', 'verified', 'hidden')`),
+    check("giving_channel_bank_check", sql`(${table.kind} = 'bank') = (${table.bankName} is not null)`),
+    check("giving_channel_number_check", sql`length(${table.number}) between 1 and 40`),
+    // One set for CrossDrive: at most one verified channel of each kind.
+    uniqueIndex("giving_channel_verified_kind_unique").on(table.kind).where(sql`${table.status} = 'verified'`),
+  ],
+);
+
+/** Every change to a giving channel: who, what, when. Written only by a trigger; never edited. */
+export const givingChannelAudit = pgTable("giving_channel_audit", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  channelId: integer("channel_id").notNull(),
+  action: text("action").notNull(),
+  /** The `app.actor` setting the admin tools set, else the database user. */
+  actor: text("actor").notNull(),
+  before: jsonb("before"),
+  after: jsonb("after"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A promise to give to a ministry. The app never takes money: the person
+ * sends it by GCash or bank and says so. Personal: gone with the person.
+ */
+export const pledge = pgTable(
+  "pledge",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Shares the registrations' sequence, so a payment message's code is never ambiguous. */
+    reference: text("reference")
+      .notNull()
+      .unique()
+      .default(sql`'CD-' || nextval('registration_reference_seq')`),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ministryId: text("ministry_id")
+      .notNull()
+      .references(() => ministry.id),
+    frequency: text("frequency", { enum: ["once", "monthly", "yearly"] }).notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull().default("PHP"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When the person said they sent the first gift. Someone at CrossDrive confirms it. */
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    remindMonthly: boolean("remind_monthly").notNull().default(false),
+  },
+  (table) => [
+    check("pledge_frequency_check", sql`${table.frequency} in ('once', 'monthly', 'yearly')`),
+    check("pledge_amount_check", sql`${table.amountMinor} between 30000 and 100000000 and ${table.amountMinor} % 100 = 0`),
+    check("pledge_currency_check", sql`${table.currency} = 'PHP'`),
+    unique("pledge_user_key_unique").on(table.userId, table.idempotencyKey),
+    index("pledge_ministry_idx").on(table.ministryId),
   ],
 );

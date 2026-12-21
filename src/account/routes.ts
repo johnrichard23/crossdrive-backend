@@ -106,6 +106,11 @@ export function accountRoutes(auth: Auth, db: Db) {
       .from(schema.ministryPrayed)
       .where(eq(schema.ministryPrayed.userId, id))
       .orderBy(schema.ministryPrayed.day);
+    const pledges = await db
+      .select()
+      .from(schema.pledge)
+      .where(eq(schema.pledge.userId, id))
+      .orderBy(schema.pledge.createdAt);
     c.header("Content-Disposition", 'attachment; filename="crossdrive-data.json"');
     return c.json({
       exportedAt: new Date().toISOString(),
@@ -122,6 +127,16 @@ export function accountRoutes(auth: Auth, db: Db) {
       signInMethods: methods.map((method) => ({ method: method.providerId, addedAt: method.createdAt })),
       sessions: sessions.map((session) => ({ startedAt: session.createdAt, expiresAt: session.expiresAt })),
       ministryPrayers: prayed.map((tap) => ({ ministry: tap.ministryId, prayer: tap.prayerId, day: tap.day })),
+      pledges: pledges.map((p) => ({
+        reference: p.reference,
+        ministry: p.ministryId,
+        frequency: p.frequency,
+        amountMinor: p.amountMinor,
+        currency: p.currency,
+        createdAt: p.createdAt,
+        sentAt: p.sentAt,
+        remindMonthly: p.remindMonthly,
+      })),
       registrations: registrations.map(({ registration: r, registration_details: details }) => ({
         event: r.eventId,
         reference: r.reference,
