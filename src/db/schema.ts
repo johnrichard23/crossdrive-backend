@@ -507,3 +507,42 @@ export const pledge = pgTable(
     index("pledge_ministry_idx").on(table.ministryId),
   ],
 );
+
+/** One photo or film in a story. Children appear in them: only `hasConsent` items are ever sent. */
+export type StoryMedia = {
+  id: string;
+  kind: "photo" | "video";
+  url: string;
+  thumbnailUrl?: string;
+  caption?: string;
+  hasConsent: boolean;
+};
+
+/**
+ * A story from a trip, camp or conference, entered by admins. Shown once
+ * `publishedAt` has passed. `eventId` is the event it tells about, for My
+ * Trips' "Read the story".
+ */
+export const story = pgTable(
+  "story",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["trip", "camp", "conference"] }).notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    byline: text("byline"),
+    paragraphs: text("paragraphs").array().notNull().default(sql`'{}'::text[]`),
+    quote: text("quote"),
+    quoteCaption: text("quote_caption"),
+    filmCredit: text("film_credit"),
+    media: jsonb("media").$type<StoryMedia[]>().notNull().default([]),
+    eventId: text("event_id").references(() => event.id, { onDelete: "set null" }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("story_id_check", sql`length(${table.id}) between 1 and 100`),
+    check("story_kind_check", sql`${table.kind} in ('trip', 'camp', 'conference')`),
+    index("story_published_idx").on(table.publishedAt, table.id),
+    index("story_event_idx").on(table.eventId),
+  ],
+);

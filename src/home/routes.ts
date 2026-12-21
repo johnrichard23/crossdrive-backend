@@ -5,10 +5,11 @@ import { optionalUser } from "../auth/routes.ts";
 import type { Db } from "../db/client.ts";
 import { event, registration } from "../db/schema.ts";
 import { card, holdsPlace, meBlock, meetupBlock, published, readLimit, visible } from "../events/routes.ts";
+import { latestStories, storyCard } from "../stories/routes.ts";
 
 const liveFirst = sql`case ${registration.status} when 'cancelled' then 2 when 'waitlisted' then 1 else 0 end`;
 
-/** `GET home`: the app's `HomeDTO`. Stories join it in story 11. */
+/** `GET home`: the app's `HomeDTO`: the next event and the newest stories. */
 export function homeRoutes(auth: Auth, db: Db) {
   const routes = new Hono();
   routes.use(readLimit(db));
@@ -33,20 +34,26 @@ export function homeRoutes(auth: Auth, db: Db) {
     const [next] = mine
       ? [mine.event]
       : await db.select().from(event).where(and(published(now), gt(event.startsAt, now))).orderBy(asc(event.startsAt), asc(event.id)).limit(1);
-    if (!next) return c.json({});
-
-    const [counted] = await db
-      .select({ taken: sql<number>`count(*)::int` })
-      .from(registration)
-      .where(and(eq(registration.eventId, next.id), holdsPlace));
+    const [counted] = next
+      ? await db
+          .select({ taken: sql<number>`count(*)::int` })
+          .from(registration)
+          .where(and(eq(registration.eventId, next.id), holdsPlace))
+      : [];
+    // The app shows the newest story big and up to 3 more.
+    const [latest, ...earlier] = await latestStories(db, now, 4);
 
     return c.json({
-      nextTrip: {
-        event: card(next, counted?.taken ?? 0, now),
-        fromPlace: next.meetupTown ?? undefined,
-        me: meBlock(mine?.registration),
-        meetup: meetupBlock(next, mine?.registration),
-      },
+      nextTrip: next
+        ? {
+            event: card(next, counted?.taken ?? 0, now),
+            fromPlace: next.meetupTown ?? undefined,
+            me: meBlock(mine?.registration),
+            meetup: meetupBlock(next, mine?.registration),
+          }
+        : undefined,
+      latestStory: latest ? storyCard(latest) : undefined,
+      earlierStories: earlier.length ? earlier.map(storyCard) : undefined,
     });
   });
 
