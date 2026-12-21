@@ -64,6 +64,13 @@
       "when": 1797827087200,
       "tag": "0008_home",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797829172235,
+      "tag": "0009_ministries",
+      "breakpoints": true
     }
   ]
 }

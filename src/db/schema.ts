@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   customType,
+  date,
   bigint,
   boolean,
   check,
@@ -326,5 +327,101 @@ export const scheduleItem = pgTable(
   (table) => [
     primaryKey({ columns: [table.eventId, table.id] }),
     foreignKey({ columns: [table.eventId, table.roleId], foreignColumns: [eventRole.eventId, eventRole.id] }),
+  ],
+);
+
+/** A photo that may show children: sent only with recorded consent. */
+type ConsentedPhoto = { url: string; caption?: string; hasConsent: boolean };
+
+/**
+ * One of CrossDrive's own ministries (Bible-study communities, the school
+ * fund, skills taught with a partner). Only admins write them (story 15).
+ */
+export const ministry = pgTable(
+  "ministry",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["bibleStudy", "school", "skill"] }).notNull(),
+    name: text("name").notNull(),
+    schedule: text("schedule"),
+    place: text("place"),
+    summary: text("summary").notNull().default(""),
+    /** Who teaches a skill with CrossDrive ("Studio_rae"). */
+    partner: text("partner"),
+    imageUrl: text("image_url"),
+    imageHasConsent: boolean("image_has_consent").notNull().default(false),
+    photos: jsonb("photos").$type<ConsentedPhoto[]>().notNull().default([]),
+    /** The money a fund and a need are counted in. */
+    currency: text("currency").notNull().default("PHP"),
+    /** Entered by admins after counting real gifts; pledges never move it. */
+    fund: jsonb("fund").$type<{
+      kidsPaid: number;
+      kidsGoal: number;
+      raisedMinor: number;
+      goalMinor: number;
+      costs: { title: string; amountMinor: number }[];
+    }>(),
+    /** Entered by admins, like the fund. */
+    need: jsonb("need").$type<{ title: string; raisedMinor: number; goalMinor: number }>(),
+    /** The order admins set for the list. */
+    position: integer("position").notNull().default(0),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("ministry_id_check", sql`length(${table.id}) between 1 and 100`),
+    check("ministry_kind_check", sql`${table.kind} in ('bibleStudy', 'school', 'skill')`),
+  ],
+);
+
+/** News from a ministry, newest first on its page. */
+export const ministryUpdate = pgTable(
+  "ministry_update",
+  {
+    ministryId: text("ministry_id")
+      .notNull()
+      .references(() => ministry.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    text: text("text").notNull(),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+    imageUrl: text("image_url"),
+    imageHasConsent: boolean("image_has_consent").notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.ministryId, table.id] })],
+);
+
+/** A ministry's prayer point. Its page shows the newest. Admins post them. */
+export const ministryPrayer = pgTable(
+  "ministry_prayer",
+  {
+    ministryId: text("ministry_id")
+      .notNull()
+      .references(() => ministry.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    body: text("body").notNull(),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.ministryId, table.id] })],
+);
+
+/**
+ * One "I prayed" tap: at most one per person, prayer point and Manila day.
+ * The count on the card is the number of rows. Gone with the person.
+ */
+export const ministryPrayed = pgTable(
+  "ministry_prayed",
+  {
+    ministryId: text("ministry_id").notNull(),
+    prayerId: text("prayer_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ministryId, table.prayerId, table.userId, table.day] }),
+    foreignKey({ columns: [table.ministryId, table.prayerId], foreignColumns: [ministryPrayer.ministryId, ministryPrayer.id] }).onDelete(
+      "cascade",
+    ),
+    index("ministry_prayed_user_idx").on(table.userId),
   ],
 );
