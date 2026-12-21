@@ -7,6 +7,7 @@ import { signedInUser } from "../auth/routes.ts";
 import type { Db } from "../db/client.ts";
 import { event, eventRole, registration, scheduleItem } from "../db/schema.ts";
 import { iso, published } from "../events/routes.ts";
+import { storiesAbout } from "../stories/routes.ts";
 
 /** A bring-list item's id: its title in lowercase with dashes ("Water bottle" → "water-bottle"). */
 export const bringId = (title: string) =>
@@ -46,6 +47,8 @@ export function tripRoutes(auth: Auth, db: Db) {
           .orderBy(asc(scheduleItem.startsAt))
       : [];
 
+    const storyOf = await storiesAbout(db, rows.map((row) => row.event.id), new Date());
+
     return c.json(
       rows.map(({ registration: r, event: e, team }) => {
         const going = r.status === "going";
@@ -78,6 +81,7 @@ export function tripRoutes(auth: Auth, db: Db) {
               : undefined,
           lead: e.leadName ? { name: e.leadName, phone: going ? (e.leadPhone ?? undefined) : undefined } : undefined,
           team: team ? { id: team.id, name: team.name } : undefined,
+          storyId: storyOf.get(e.id),
           schedule: going
             ? e.schedulePublished
               ? {
