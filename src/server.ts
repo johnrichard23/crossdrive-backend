@@ -1,3 +1,4 @@
+import { prayerRoutes } from "./prayer/routes.ts";
 import { storyRoutes } from "./stories/routes.ts";
 import { pledgeRoutes } from "./giving/routes.ts";
 import { ministryRoutes } from "./ministries/routes.ts";
@@ -27,6 +28,9 @@ app.route("/home", homeRoutes(auth, db));
 app.route("/ministries", ministryRoutes(auth, db));
 app.route("/pledges", pledgeRoutes(auth, db));
 app.route("/stories", storyRoutes(db));
+const prayer = prayerRoutes(auth, db);
+app.route("/prayer", prayer.feed);
+app.route("/prayers", prayer.prayers);
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);
