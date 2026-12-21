@@ -155,6 +155,8 @@ export const event = pgTable(
     /** Only photos with recorded consent are ever sent. */
     photos: jsonb("photos").$type<{ url: string; hasConsent: boolean }[]>().notNull().default([]),
     /** Sent only to people who are going. */
+    /** The meeting town for the route line ("Magallanes"). Public; the exact point is not. */
+    meetupTown: text("meetup_town"),
     meetupPoint: text("meetup_point"),
     meetupTime: text("meetup_time"),
     waiverText: text("waiver_text"),

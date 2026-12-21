@@ -38,6 +38,7 @@ export const behia = {
     { url: consentedPhoto, hasConsent: true },
     { url: noConsentPhoto, hasConsent: false },
   ],
+  meetupTown: "Magallanes",
   meetupPoint: "Magallanes port",
   meetupTime: "5:30 AM",
   meetupAt: new Date("2026-12-11T21:30:00Z"),
