@@ -10,4 +10,5 @@ export const personalTables = {
   emergency_contact: "emergencyContact",
   registration: "registrations",
   ministry_prayed: "ministryPrayers",
+  pledge: "pledges",
 } as const;

@@ -8,6 +8,7 @@ import { clientIp, optionalUser, signedInUser, tooManyTries } from "../auth/rout
 import { countEvent, hashedKey, secondsToWait } from "../auth/throttle.ts";
 import type { Db } from "../db/client.ts";
 import { event, eventRole, registration, registrationDetails } from "../db/schema.ts";
+import { shownChannels } from "../giving/channels.ts";
 
 export type EventRow = typeof event.$inferSelect;
 type RegistrationRow = typeof registration.$inferSelect;
@@ -162,6 +163,9 @@ export function eventRoutes(auth: Auth, db: Db) {
     const taken = takenByRole.reduce((sum, role) => sum + role.taken, 0);
     const takenIn = new Map(takenByRole.map((role) => [role.roleId, role.taken]));
 
+    // Sent to everyone on an event with a fee: the app's Pay screen right after
+    // registering uses the detail it loaded before the person registered.
+    const { gcash } = row.feeMinor ? await shownChannels(db, now) : {};
     const hasLocation = row.locationName && row.latitude !== null && row.longitude !== null;
 
     return c.json({
@@ -186,6 +190,7 @@ export function eventRoutes(auth: Auth, db: Db) {
       me: meBlock(mine),
       meetup: meetupBlock(row, mine),
       waiver: row.waiverText ? { text: row.waiverText, pdfUrl: row.waiverPdfUrl ?? undefined } : undefined,
+      pay: gcash ? { gcash: gcash.number } : undefined,
     });
   });
 
