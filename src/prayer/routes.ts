@@ -1,0 +1,93 @@
+import { and, count, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { Auth } from "../auth/auth.ts";
+import { optionalUser, signedInUser } from "../auth/routes.ts";
+import type { Db } from "../db/client.ts";
+import { prayerItem, prayerPrayed, registration } from "../db/schema.ts";
+import { iso, readLimit } from "../events/routes.ts";
+
+/** The app shows at most this many requests; it has no paging for them. */
+const listSize = 50;
+
+/** Today's date in Manila, as Postgres works it out. */
+const manilaDay = (now: Date) => sql`(${now.toISOString()}::timestamptz at time zone 'Asia/Manila')::date`;
+
+/** Posted, and either for everyone or for a trip this person is going on (not only registered, which anyone can do). */
+function shownTo(userId: string | undefined, now: Date) {
+  const team = userId
+    ? inArray(
+        prayerItem.eventId,
+        sql`(select ${registration.eventId} from ${registration} where ${registration.userId} = ${userId} and ${registration.status} = 'going')`,
+      )
+    : undefined;
+  return and(lte(prayerItem.postedAt, now), team ? or(isNull(prayerItem.eventId), team) : isNull(prayerItem.eventId));
+}
+
+/** `GET prayer` (public, more when signed in) and `POST prayers/{id}/prayed` (signed in). */
+export function prayerRoutes(auth: Auth, db: Db) {
+  const feed = new Hono();
+  feed.use(readLimit(db));
+
+  feed.get("/", async (c) => {
+    const user = await optionalUser(auth, c);
+    const now = new Date();
+    const today = manilaDay(now);
+    const shown = shownTo(user?.id, now);
+    const columns = {
+      id: prayerItem.id,
+      body: prayerItem.body,
+      tag: prayerItem.tag,
+      postedAt: prayerItem.postedAt,
+      // Numbers only: who prayed never leaves the server.
+      prayedCount: sql<number>`(select count(*)::int from ${prayerPrayed} where ${prayerPrayed.prayerId} = ${prayerItem.id})`,
+    };
+    const [todays] = await db
+      .select(columns)
+      .from(prayerItem)
+      .where(and(shown, eq(prayerItem.todayOn, today)));
+    const requests = await db
+      .select(columns)
+      .from(prayerItem)
+      .where(and(shown, todays ? ne(prayerItem.id, todays.id) : undefined))
+      .orderBy(desc(prayerItem.postedAt), desc(prayerItem.id))
+      .limit(listSize);
+    const prayedToday = user
+      ? await db
+          .select({ id: prayerPrayed.prayerId })
+          .from(prayerPrayed)
+          .where(and(eq(prayerPrayed.userId, user.id), eq(prayerPrayed.day, today)))
+          .orderBy(prayerPrayed.prayerId)
+      : undefined;
+
+    const item = (row: typeof requests[number]) => ({
+      id: row.id,
+      body: row.body,
+      tag: row.tag ?? undefined,
+      prayedCount: row.prayedCount,
+      postedAt: iso(row.postedAt!),
+    });
+    return c.json({
+      today: todays ? item(todays) : undefined,
+      requests: requests.map(item),
+      prayedToday: prayedToday?.map((row) => row.id),
+    });
+  });
+
+  const prayers = new Hono();
+  prayers.post("/:id/prayed", async (c) => {
+    const user = await signedInUser(auth, c);
+    const now = new Date();
+    const id = c.req.param("id");
+    // Someone else's team item answers the same as a missing one.
+    const [row] =
+      id.length > 100 ? [] : await db.select({ found: count() }).from(prayerItem).where(and(eq(prayerItem.id, id), shownTo(user.id, now))).having(sql`count(*) > 0`);
+    if (!row) throw new HTTPException(404, { message: "We couldn't find that prayer." });
+
+    // Once a Manila day each: a second tap that day hits the primary key and changes nothing.
+    await db.insert(prayerPrayed).values({ prayerId: id, userId: user.id, day: manilaDay(now) }).onConflictDoNothing();
+    return c.json({});
+  });
+
+  return { feed, prayers };
+}

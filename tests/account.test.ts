@@ -267,6 +267,7 @@ describe("GET /me/export", () => {
       signInMethods: [{ method: "credential", addedAt: expect.any(String) }],
       sessions: [{ startedAt: expect.any(String), expiresAt: expect.any(String) }],
       ministryPrayers: [],
+      prayers: [],
       pledges: [],
       registrations: [],
     });

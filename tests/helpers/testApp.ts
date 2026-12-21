@@ -1,3 +1,4 @@
+import { prayerRoutes } from "../../src/prayer/routes.ts";
 import { storyRoutes } from "../../src/stories/routes.ts";
 import { pledgeRoutes } from "../../src/giving/routes.ts";
 import { ministryRoutes } from "../../src/ministries/routes.ts";
@@ -89,6 +90,9 @@ export async function makeTestApp({
   app.route("/ministries", ministryRoutes(auth, db));
   app.route("/pledges", pledgeRoutes(auth, db));
   app.route("/stories", storyRoutes(db));
+  const prayer = prayerRoutes(auth, db);
+  app.route("/prayer", prayer.feed);
+  app.route("/prayers", prayer.prayers);
   return { app, db, auth, outbox };
 }
 

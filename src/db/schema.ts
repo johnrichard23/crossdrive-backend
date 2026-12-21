@@ -546,3 +546,46 @@ export const story = pgTable(
     index("story_event_idx").on(table.eventId),
   ],
 );
+
+/**
+ * An item on the Pray tab. Admins post them. Shown once `postedAt` has
+ * passed. With `eventId` it's for that trip's team only (people marked
+ * going); without, for everyone. `todayOn` makes it the "Prayer for
+ * today" card on that Manila date.
+ */
+export const prayerItem = pgTable(
+  "prayer_item",
+  {
+    id: text("id").primaryKey(),
+    body: text("body").notNull(),
+    tag: text("tag"),
+    // A team-only item goes with its trip, so it can never turn public.
+    eventId: text("event_id").references(() => event.id, { onDelete: "cascade" }),
+    todayOn: date("today_on", { mode: "string" }),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("prayer_item_id_check", sql`char_length(${table.id}) between 1 and 100`),
+    uniqueIndex("prayer_item_today_idx").on(table.todayOn),
+    index("prayer_item_posted_idx").on(table.postedAt),
+    index("prayer_item_event_idx").on(table.eventId),
+  ],
+);
+
+/**
+ * One "I prayed" tap on a Pray tab item: at most one per person, item and
+ * Manila day. The count is the number of rows. Gone with the person.
+ */
+export const prayerPrayed = pgTable(
+  "prayer_prayed",
+  {
+    prayerId: text("prayer_id")
+      .notNull()
+      .references(() => prayerItem.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.prayerId, table.userId, table.day] }), index("prayer_prayed_user_idx").on(table.userId)],
+);
