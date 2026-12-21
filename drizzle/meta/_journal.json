@@ -57,6 +57,13 @@
       "when": 1797778494151,
       "tag": "0007_my_trips",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797827087200,
+      "tag": "0008_home",
+      "breakpoints": true
     }
   ]
 }

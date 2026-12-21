@@ -1,5 +1,5 @@
 import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { mobileProblem, normalizedMobile } from "../account/mobile.ts";
@@ -9,10 +9,11 @@ import { countEvent, hashedKey, secondsToWait } from "../auth/throttle.ts";
 import type { Db } from "../db/client.ts";
 import { event, eventRole, registration, registrationDetails } from "../db/schema.ts";
 
-type EventRow = typeof event.$inferSelect;
+export type EventRow = typeof event.$inferSelect;
+type RegistrationRow = typeof registration.$inferSelect;
 
 /** Statuses that hold a place. Waitlisted and cancelled people don't. */
-const holdsPlace = inArray(registration.status, ["pending", "going"]);
+export const holdsPlace = inArray(registration.status, ["pending", "going"]);
 
 /** Reads one address may make a minute, across both routes. */
 export const eventReadsPerMinute = 120;
@@ -23,7 +24,7 @@ export const endsAt = sql`coalesce(${event.endsAt}, (date_trunc('day', ${event.s
 export const published = (now: Date) => and(isNotNull(event.publishedAt), lte(event.publishedAt, now));
 
 /** What the list shows: published and not yet over. */
-const visible = (now: Date) => and(published(now), gt(endsAt, now));
+export const visible = (now: Date) => and(published(now), gt(endsAt, now));
 
 /**
  * What `POST events/{id}/registrations` reads. The app also still sends
@@ -61,8 +62,32 @@ const textOrNull = (text: string | null | undefined) => text?.trim() || null;
 /** ISO 8601 without milliseconds: the app's `.iso8601` date parser rejects them. */
 export const iso = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
 
+/** Public and unauthenticated, so each address gets a budget, shared by the event reads and Home. */
+export function readLimit(db: Db): MiddlewareHandler {
+  return async (c, next) => {
+    const key = hashedKey("event-reads", clientIp(c.req.header("X-Forwarded-For")) ?? "unknown");
+    if ((await countEvent(db, key, 60)) > eventReadsPerMinute) {
+      throw tooManyTries(await secondsToWait(db, key, eventReadsPerMinute, 60), "Too many requests. Try again in a minute.");
+    }
+    await next();
+  };
+}
+
+/** The caller's place on an event: the app's `MeDTO`. */
+export const meBlock = (mine: RegistrationRow | undefined) =>
+  mine && {
+    status: mine.status,
+    waiverSigned: mine.waiverSigned,
+    paid: mine.paid,
+    cancelNote: mine.status === "cancelled" ? (mine.cancelNote ?? undefined) : undefined,
+  };
+
+/** The meeting point is only for people who are going. */
+export const meetupBlock = (row: EventRow, mine: RegistrationRow | undefined) =>
+  mine?.status === "going" && row.meetupPoint && row.meetupTime ? { point: row.meetupPoint, time: row.meetupTime } : undefined;
+
 /** The app's `EventDTO`. Missing values are left out, not sent as null. */
-function card(row: EventRow, taken: number, now: Date) {
+export function card(row: EventRow, taken: number, now: Date) {
   const status = row.closed || row.startsAt <= now ? "closed" : row.capacity !== null && taken >= row.capacity ? "full" : "open";
   return {
     id: row.id,
@@ -85,14 +110,7 @@ function card(row: EventRow, taken: number, now: Date) {
 export function eventRoutes(auth: Auth, db: Db) {
   const routes = new Hono();
 
-  // Public and unauthenticated, so each address gets a budget.
-  routes.use(async (c, next) => {
-    const key = hashedKey("event-reads", clientIp(c.req.header("X-Forwarded-For")) ?? "unknown");
-    if ((await countEvent(db, key, 60)) > eventReadsPerMinute) {
-      throw tooManyTries(await secondsToWait(db, key, eventReadsPerMinute, 60), "Too many requests. Try again in a minute.");
-    }
-    await next();
-  });
+  routes.use(readLimit(db));
 
   /** Places taken per event, in one query. */
   async function takenByEvent(ids: string[]) {
@@ -165,15 +183,8 @@ export function eventRoutes(auth: Auth, db: Db) {
       covers: row.covers,
       notCovered: row.notCovered ?? undefined,
       bringList: row.bringList,
-      me: mine && {
-        status: mine.status,
-        waiverSigned: mine.waiverSigned,
-        paid: mine.paid,
-        cancelNote: mine.status === "cancelled" ? (mine.cancelNote ?? undefined) : undefined,
-      },
-      // The meeting point is only for people who are going.
-      meetup:
-        mine?.status === "going" && row.meetupPoint && row.meetupTime ? { point: row.meetupPoint, time: row.meetupTime } : undefined,
+      me: meBlock(mine),
+      meetup: meetupBlock(row, mine),
       waiver: row.waiverText ? { text: row.waiverText, pdfUrl: row.waiverPdfUrl ?? undefined } : undefined,
     });
   });
