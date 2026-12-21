@@ -9,4 +9,5 @@ export const personalTables = {
   account: "signInMethods",
   emergency_contact: "emergencyContact",
   registration: "registrations",
+  ministry_prayed: "ministryPrayers",
 } as const;
