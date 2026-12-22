@@ -206,9 +206,14 @@ function bearerToken(header: string | undefined) {
  * an id in the URL or body is never trusted.
  */
 export async function signedInUser(auth: Auth, c: Context) {
-  const user = await optionalUser(auth, c);
-  if (!user) throw new HTTPException(401, { message: "Sign in again." });
-  return user;
+  return (await signedInSession(auth, c)).user;
+}
+
+/** The same, with the session itself, for what belongs to one sign-in. */
+export async function signedInSession(auth: Auth, c: Context) {
+  const found = await currentSession(auth, c);
+  if (!found) throw new HTTPException(401, { message: "Sign in again." });
+  return found;
 }
 
 /**
@@ -216,10 +221,13 @@ export async function signedInUser(auth: Auth, c: Context) {
  * caller's own details. A missing or dead token is a guest, not an error.
  */
 export async function optionalUser(auth: Auth, c: Context) {
+  return (await currentSession(auth, c))?.user ?? null;
+}
+
+async function currentSession(auth: Auth, c: Context) {
   const token = bearerToken(c.req.header("Authorization"));
   // A database error must stay a 500: the app reads a 401 as "signed out".
-  const session = token ? await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${token}` }) }) : null;
-  return session?.user ?? null;
+  return token ? await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${token}` }) }) : null;
 }
 
 /** The app-shaped auth routes the iOS app calls (`/auth/...`). */

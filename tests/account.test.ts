@@ -269,6 +269,7 @@ describe("GET /me/export", () => {
       ministryPrayers: [],
       prayers: [],
       nationPrayers: [],
+      devices: [],
       pledges: [],
       registrations: [],
     });

@@ -1,4 +1,6 @@
-import { adminRoutes } from "../../src/nations/routes.ts";
+import { adminRoutes } from "../../src/admin/routes.ts";
+import { deviceRoutes } from "../../src/push/devices.ts";
+import type { Push } from "../../src/push/push.ts";
 import type { Fetcher } from "../../src/nations/job.ts";
 import { prayerRoutes } from "../../src/prayer/routes.ts";
 import { storyRoutes } from "../../src/stories/routes.ts";
@@ -70,7 +72,8 @@ export async function makeTestApp({
   config = testConfig,
   db: givenDb,
   joshuaFetcher,
-}: { sendEmail?: SendEmail; config?: Config; db?: Db; joshuaFetcher?: Fetcher } = {}) {
+  push = {},
+}: { sendEmail?: SendEmail; config?: Config; db?: Db; joshuaFetcher?: Fetcher; push?: Push } = {}) {
   const db = givenDb ?? (await makeTestDb());
   const outbox: Parameters<SendEmail>[0][] = [];
   const toOutbox: SendEmail = async (message) => {
@@ -88,6 +91,7 @@ export async function makeTestApp({
   app.route("/auth", authRoutes(auth, db));
   app.route("/me", accountRoutes(auth, db));
   app.route("/me", tripRoutes(auth, db));
+  app.route("/me", deviceRoutes(auth, db));
   app.route("/events", eventRoutes(auth, db));
   app.route("/home", homeRoutes(auth, db));
   app.route("/ministries", ministryRoutes(auth, db));
@@ -96,7 +100,7 @@ export async function makeTestApp({
   const prayer = prayerRoutes(auth, db);
   app.route("/prayer", prayer.feed);
   app.route("/prayers", prayer.prayers);
-  app.route("/admin", adminRoutes(db, config, joshuaFetcher));
+  app.route("/admin", adminRoutes(db, config, push, joshuaFetcher));
   return { app, db, auth, outbox };
 }
 
