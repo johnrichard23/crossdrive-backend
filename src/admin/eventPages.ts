@@ -15,8 +15,8 @@ export const teamIcons = [
 
 export const people = (count: number) => (count === 1 ? "1 person is registered" : `${count} people are registered`);
 
-export function eventPage(editor: Omit<Editor, "events"> & { registered?: number }) {
-  const { values = {}, errors = {}, registered = 0 } = editor;
+export function eventPage(editor: Omit<Editor, "events"> & { registered?: number; outside?: number }) {
+  const { values = {}, errors = {}, registered = 0, outside = 0 } = editor;
   const { line, area, pick } = fieldsOf(editor);
   const tick = (name: string, label: string, checked = false) =>
     `${errors[name] ? `<p class="error" id="${name}-error" role="alert">${escapeHtml(errors[name])}</p>` : ""}
@@ -41,6 +41,8 @@ ${line(`${name}-slots`, "Places (optional)", 9, undefined, 'inputmode="numeric"'
     editor.id ? "Edit trip or camp" : "New trip or camp",
     editor,
     [
+      editor.id ? `<p><a href="/admin/events/${encodeURIComponent(editor.id)}/schedule">Schedule</a></p><p class="hint">Save what you typed first.</p>` : `<p class="hint">Save a draft first, then add the schedule.</p>`,
+      outside ? `<p class="error">${outside === 1 ? "1 part is" : `${outside} parts are`} outside the trip’s dates. Open the schedule to move ${outside === 1 ? "it" : "them"}.</p>` : "",
       registered ? `<p><strong>${people(registered)}.</strong></p>` : "",
       pick("kind", "Kind", [{ id: "trip", title: "Trip" }, { id: "camp", title: "Camp" }]),
       line("title", "Title", 100, undefined, "required"),

@@ -25,12 +25,12 @@ const whole = (min: number, max: number, message: string) =>
 const amount = () => whole(1, 10_000_000, "Enter a number from 1 to 10,000,000.");
 
 /** What a `datetime-local` field sends, read as Philippine time, which has no daylight saving. */
-const moment = optional(30)
+export const moment = optional(30)
   .pipe(z.iso.datetime({ local: true, error: "Pick a date and time." }).nullable())
   .transform((value) => (value ? new Date(`${value}+08:00`) : null))
   .refine((at) => !at || (at.getUTCFullYear() >= 2000 && at.getUTCFullYear() < 2100), "Check the year.");
 
-const mapPoint = optional(60).transform((value, ctx) => {
+export const mapPoint = optional(60).transform((value, ctx) => {
   if (!value) return null;
   const [, latitude, longitude] = /^\(?\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?$/.exec(value) ?? [];
   if (latitude && longitude && Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180) {
@@ -47,6 +47,12 @@ const lines = (max: number) =>
     if (items.some((item) => !bringId(item))) ctx.addIssue("Start each line with a word.");
     return [...new Map(items.toReversed().map((item) => [bringId(item), item])).values()].toReversed();
   });
+
+export const mobile = optional(20).transform((value, ctx) => {
+  const problem = value && mobileProblem(value);
+  if (problem) ctx.addIssue(problem);
+  return value && (normalizedMobile(value) ?? null);
+});
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -78,11 +84,7 @@ const eventForm = z.object({
   meetupAt: moment,
   meetupMap: mapPoint,
   leadName: optional(100),
-  leadPhone: optional(20).transform((value, ctx) => {
-    const problem = value && mobileProblem(value);
-    if (problem) ctx.addIssue(problem);
-    return value && (normalizedMobile(value) ?? null);
-  }),
+  leadPhone: mobile,
 });
 type EventForm = z.output<typeof eventForm>;
 
@@ -154,24 +156,36 @@ function columnsOf({ fee, covers, locationMap, meetupMap, ...form }: EventForm) 
   };
 }
 
+const manilaMs = 8 * 60 * 60 * 1000;
+/** A time as a `datetime-local` field shows it, in Philippine time. */
+export const local = (at: Date | null) => (at ? new Date(at.getTime() + manilaMs).toISOString().slice(0, 16) : "");
+export const pointText = (latitude: number | null, longitude: number | null) => (latitude === null || longitude === null ? "" : `${latitude}, ${longitude}`);
+
+/** When a time's day began in the Philippines. */
+export const midnight = (at: Date) => Math.floor((at.getTime() + manilaMs) / dayMs) * dayMs - manilaMs;
+
+/** Whether a time is on one of the trip's days, from the day people meet. */
+export function isDuringTrip(trip: Pick<EventRow, "startsAt" | "endsAt" | "meetupAt">, at: Date) {
+  const first = trip.meetupAt && trip.meetupAt < trip.startsAt ? trip.meetupAt : trip.startsAt;
+  return at.getTime() >= midnight(first) && at.getTime() < midnight(trip.endsAt ?? trip.startsAt) + dayMs;
+}
+
 /** A stored trip as the form shows it. */
 function valuesOf(row: EventRow, teams: (typeof eventRole.$inferSelect)[]): Values {
-  const local = (at: Date | null) => (at ? new Date(at.getTime() + 8 * 60 * 60 * 1000).toISOString() : "");
-  const point = (latitude: number | null, longitude: number | null) => (latitude === null || longitude === null ? "" : `${latitude}, ${longitude}`);
   return {
     ...typed(row),
-    startsAt: local(row.startsAt).slice(0, 16),
-    endsAt: local(row.endsAt).slice(0, 16),
+    startsAt: local(row.startsAt),
+    endsAt: local(row.endsAt),
     fee: row.feeMinor ? String(row.feeMinor / 100) : "",
     payBy: local(row.payBy).slice(0, 10),
     capacity: String(row.capacity ?? ""),
     closed: row.closed ? "yes" : "",
     people: String(row.people ?? ""),
-    locationMap: point(row.latitude, row.longitude),
+    locationMap: pointText(row.latitude, row.longitude),
     covers: row.covers.map((cover) => cover.name).join("\n"),
     bringList: row.bringList.join("\n"),
-    meetupAt: local(row.meetupAt).slice(0, 16),
-    meetupMap: point(row.meetupLatitude, row.meetupLongitude),
+    meetupAt: local(row.meetupAt),
+    meetupMap: pointText(row.meetupLatitude, row.meetupLongitude),
     ...Object.fromEntries(
       teams.flatMap((team, row) =>
         Object.entries({ id: team.id, name: team.name, summary: team.summary, icon: team.icon ?? "", slots: String(team.slots ?? "") }).map(([part, value]) => [`team${row}-${part}`, value]),
@@ -188,7 +202,8 @@ export function eventAdminRoutes(db: Db) {
   const html = (c: Context, body: string, status: 200 | 400 | 404 | 409 = 200) => c.html(body, status, pageHeaders);
 
   async function find(from: Db | Tx, id: string) {
-    const version = sql<string>`md5(${event}::text || coalesce((select string_agg(r::text, ',' order by r.id) from event_role r where r.event_id = ${id}), ''))`;
+    // The schedule has its own page, so changing it doesn't clash with details open in another tab.
+    const version = sql<string>`md5((to_jsonb(${event}) - 'schedule_published' - 'schedule_updated_at')::text || coalesce((select string_agg(r::text, ',' order by r.id) from event_role r where r.event_id = ${id}), ''))`;
     const [found] = await from.select({ row: event, version }).from(event).where(eq(event.id, id));
     if (!found) return undefined;
     const teams = await from.select().from(eventRole).where(eq(eventRole.eventId, id)).orderBy(eventRole.position, eventRole.id);
@@ -215,7 +230,9 @@ export function eventAdminRoutes(db: Db) {
     const found = await find(db, c.req.param("id"));
     if (!found) return html(c, missingPage(), 404);
     const { row, version, teams, registered } = found;
-    return html(c, eventPage({ id: row.id, version, at: row.publishedAt, values: valuesOf(row, teams), registered, done: c.req.query("done") }));
+    const parts = await db.select({ at: scheduleItem.startsAt }).from(scheduleItem).where(eq(scheduleItem.eventId, row.id));
+    const outside = parts.filter((part) => !isDuringTrip(row, part.at)).length;
+    return html(c, eventPage({ id: row.id, version, at: row.publishedAt, values: valuesOf(row, teams), registered, outside, done: c.req.query("done") }));
   });
 
   routes.post("/:id", async (c) => {
@@ -281,10 +298,14 @@ export function eventAdminRoutes(db: Db) {
         if (removed.length) {
           const inTeam = (table: typeof registration | typeof scheduleItem) =>
             tx.select({ teamId: table.roleId }).from(table).where(and(eq(table.eventId, id), inArray(table.roleId, removed)));
-          for (const { teamId } of [...(await inTeam(registration)), ...(await inTeam(scheduleItem))]) {
-            const at = Array.from({ length: maxTeams }, (_, each) => each).find((each) => values[`team${each}-id`] === teamId);
-            errors[`team${at ?? 0}-name`] = "Someone picked this team, so it can’t be removed.";
-          }
+          const refuse = (rows: { teamId: string | null }[], message: string) => {
+            for (const { teamId } of rows) {
+              const at = Array.from({ length: maxTeams }, (_, each) => each).find((each) => values[`team${each}-id`] === teamId);
+              errors[`team${at ?? 0}-name`] = message;
+            }
+          };
+          refuse(await inTeam(scheduleItem), "The schedule uses this team. Change that part first.");
+          refuse(await inTeam(registration), "Someone picked this team, so it can’t be removed.");
         }
         if (Object.keys(errors).length) return show(400, { errors });
 
