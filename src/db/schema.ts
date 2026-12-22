@@ -589,3 +589,49 @@ export const prayerPrayed = pgTable(
   },
   (table) => [primaryKey({ columns: [table.prayerId, table.userId, table.day] }), index("prayer_prayed_user_idx").on(table.userId)],
 );
+
+/**
+ * The people group on the Pray tab for one Manila day, fetched from Joshua
+ * Project by the server. One row a day. Public data, nothing personal. The
+ * id carries the day, so each feature day has its own count of prayers.
+ */
+export const nationOfDay = pgTable(
+  "nation_of_day",
+  {
+    id: text("id").primaryKey(),
+    day: date("day", { mode: "string" }).notNull(),
+    name: text("name").notNull(),
+    country: text("country").notNull(),
+    population: integer("population").notNull().default(0),
+    percentEvangelical: doublePrecision("percent_evangelical").notNull().default(0),
+    /** Set only for a Creative Commons photo; otherwise no photo is shown. */
+    photoUrl: text("photo_url"),
+    photoCredit: text("photo_credit"),
+    readMoreUrl: text("read_more_url"),
+    summary: text("summary"),
+    religion: text("religion"),
+    language: text("language"),
+    bibleStatus: text("bible_status"),
+    prayerPoints: text("prayer_points").array().notNull().default(sql`'{}'::text[]`),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("nation_of_day_day_idx").on(table.day)],
+);
+
+/**
+ * One "I prayed" tap on a day's people group: at most one per person (it can
+ * only be tapped on its own day). The count is the number of rows. Gone with
+ * the person.
+ */
+export const nationPrayed = pgTable(
+  "nation_prayed",
+  {
+    nationId: text("nation_id")
+      .notNull()
+      .references(() => nationOfDay.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.nationId, table.userId] }), index("nation_prayed_user_idx").on(table.userId)],
+);

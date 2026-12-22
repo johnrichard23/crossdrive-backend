@@ -99,6 +99,13 @@
       "when": 1797858000596,
       "tag": "0013_prayer",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797902199134,
+      "tag": "0014_nation_of_day",
+      "breakpoints": true
     }
   ]
 }

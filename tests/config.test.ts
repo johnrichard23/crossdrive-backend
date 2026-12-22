@@ -42,6 +42,8 @@ describe("loadConfig", () => {
       facebookAppId: undefined,
       facebookAppSecret: undefined,
       googleClientIds: [],
+      joshuaProjectKey: undefined,
+      adminRunToken: undefined,
     });
   });
 
@@ -61,6 +63,26 @@ describe("loadConfig", () => {
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as Error).message).toContain("FACEBOOK_APP_SECRET");
     expect((error as Error).message).not.toContain("s3cret-value");
+  });
+
+  test("reads the Joshua Project key and the run token, and they are optional", () => {
+    const config = loadConfig(validEnv({ JOSHUA_PROJECT_KEY: "abc123def456", ADMIN_RUN_TOKEN: "t".repeat(32) }));
+
+    expect(config.joshuaProjectKey).toBe("abc123def456");
+    expect(config.adminRunToken).toBe("t".repeat(32));
+    expect(loadConfig(validEnv()).joshuaProjectKey).toBeUndefined();
+  });
+
+  test.each([
+    ["a key with symbols that could change the web address", { JOSHUA_PROJECT_KEY: "abc&limit=1" }],
+    ["a key that is too short", { JOSHUA_PROJECT_KEY: "abc" }],
+    ["a run token that is too short", { ADMIN_RUN_TOKEN: "short" }],
+  ])("rejects %s, without printing it", (_, overrides) => {
+    const error = errorFrom(validEnv(overrides));
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toMatch(/JOSHUA_PROJECT_KEY|ADMIN_RUN_TOKEN/);
+    for (const value of Object.values(overrides)) expect((error as Error).message).not.toContain(value);
   });
 
   test("defaults the port to 3000", () => {

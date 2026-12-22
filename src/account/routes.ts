@@ -111,6 +111,11 @@ export function accountRoutes(auth: Auth, db: Db) {
       .from(schema.prayerPrayed)
       .where(eq(schema.prayerPrayed.userId, id))
       .orderBy(schema.prayerPrayed.day, schema.prayerPrayed.prayerId);
+    const nationPrayers = await db
+      .select({ nation: schema.nationPrayed.nationId })
+      .from(schema.nationPrayed)
+      .where(eq(schema.nationPrayed.userId, id))
+      .orderBy(schema.nationPrayed.nationId);
     const pledges = await db
       .select()
       .from(schema.pledge)
@@ -133,6 +138,7 @@ export function accountRoutes(auth: Auth, db: Db) {
       sessions: sessions.map((session) => ({ startedAt: session.createdAt, expiresAt: session.expiresAt })),
       ministryPrayers: prayed.map((tap) => ({ ministry: tap.ministryId, prayer: tap.prayerId, day: tap.day })),
       prayers: prayers.map((tap) => ({ prayer: tap.prayerId, day: tap.day })),
+      nationPrayers,
       pledges: pledges.map((p) => ({
         reference: p.reference,
         ministry: p.ministryId,
