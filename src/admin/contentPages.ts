@@ -4,7 +4,7 @@ import { control, field } from "./pages.ts";
 export type Values = Record<string, string>;
 export type Errors = Record<string, string>;
 type Choice = { id: string; title: string };
-type Editor = {
+export type Editor = {
   id?: string | undefined;
   /** The stored row this page was drawn from. */
   version?: string | undefined;
@@ -34,12 +34,13 @@ const notices: Record<string, string> = {
 
 const names = {
   stories: { title: "Stories", add: "Write a story", empty: "No stories yet." },
+  events: { title: "Trips and camps", add: "Add a trip or camp", empty: "No trips or camps yet." },
   prayers: { title: "Prayer items", add: "Write a prayer", empty: "No prayer items yet." },
 };
 
 export const contentListPage = (
   kind: keyof typeof names,
-  rows: { id: string; title: string; at: Date | null; team?: string | null; todayOn?: string | null }[],
+  rows: { id: string; title: string; at: Date | null; team?: string | null; todayOn?: string | null; note?: string }[],
 ) =>
   page(
     names[kind].title,
@@ -49,7 +50,7 @@ ${rows.length ? "" : `<p>${names[kind].empty}</p>`}
 <ul>${rows
       .map((row) => {
         const short = row.title.length > 100 ? `${row.title.slice(0, 100)}…` : row.title;
-        const notes = [status(row.at), row.team && `Only the ${row.team} team`, row.todayOn && `Prayer for ${day.format(new Date(row.todayOn))}`];
+        const notes = [status(row.at), row.note, row.team && `Only the ${row.team} team`, row.todayOn && `Prayer for ${day.format(new Date(row.todayOn))}`];
         return `<li><a href="/admin/${kind}/${encodeURIComponent(row.id)}">${escapeHtml(short)}</a><p class="hint">${escapeHtml(notes.filter(Boolean).join(" · "))}</p></li>`;
       })
       .join("")}</ul>`,
@@ -57,7 +58,7 @@ ${rows.length ? "" : `<p>${names[kind].empty}</p>`}
 
 export const missingPage = () => page("Not found", `<p>It isn’t here. <a href="/admin">Go to the admin home</a></p>`);
 
-function editorPage(kind: keyof typeof names, title: string, { id, version = "", newId = crypto.randomUUID(), at, errors = {}, done = "", changed }: Editor, fields: string) {
+export function editorPage(kind: keyof typeof names, title: string, { id, version = "", newId = crypto.randomUUID(), at, errors = {}, done = "", changed }: Omit<Editor, "events">, fields: string) {
   const live = !!at && at <= new Date();
   const notice = Object.hasOwn(notices, done) ? notices[done] : undefined;
   return page(
@@ -89,7 +90,7 @@ ${
 }
 
 /** One field's `control`, filled with its value and error. */
-function fieldsOf({ values = {}, errors = {} }: Editor) {
+export function fieldsOf({ values = {}, errors = {} }: Pick<Editor, "values" | "errors">) {
   const about = (name: string, hint?: string) => ({ ...(hint && { hint }), error: errors[name] });
   return {
     line: (name: string, label: string, max: number, hint?: string, attributes = "") =>

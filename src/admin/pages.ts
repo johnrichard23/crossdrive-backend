@@ -76,4 +76,4 @@ ${signOutForm}`,
 const signOutForm = `<form method="post" action="/admin/sign-out"><button type="submit" class="quiet">Sign out</button></form>`;
 
 export const adminHomePage = (name: string) =>
-  page("Crossdrive admin", `<p>Signed in as ${escapeHtml(name)}.</p>\n<ul>\n<li><a href="/admin/stories">Stories</a></li>\n<li><a href="/admin/prayers">Prayer items</a></li>\n</ul>\n<p><a href="/admin/new-phone">Set up a new phone or get new backup codes</a></p>\n${signOutForm}`);
+  page("Crossdrive admin", `<p>Signed in as ${escapeHtml(name)}.</p>\n<ul>\n<li><a href="/admin/events">Trips and camps</a></li>\n<li><a href="/admin/stories">Stories</a></li>\n<li><a href="/admin/prayers">Prayer items</a></li>\n</ul>\n<p><a href="/admin/new-phone">Set up a new phone or get new backup codes</a></p>\n${signOutForm}`);

@@ -7,13 +7,13 @@ import { event, prayerItem, story } from "../db/schema.ts";
 import { contentListPage, day, type Errors, missingPage, prayerPage, storyPage, type Values } from "./contentPages.ts";
 
 /** Text from a form: one kind of line break, trimmed, and none of the zero characters Postgres refuses. */
-const text = (max: number) =>
+export const text = (max: number) =>
   z
     .string()
     .default("")
     .transform((value) => value.replace(/\r\n?/g, "\n").replaceAll("\0", "").trim())
     .pipe(z.string().max(max, `Use ${max.toLocaleString("en")} characters or fewer.`));
-const optional = (max: number) => text(max).transform((value) => value || null);
+export const optional = (max: number) => text(max).transform((value) => value || null);
 
 const storyForm = z.object({
   kind: z.enum(["trip", "camp", "conference"], "Pick a kind."),
@@ -35,11 +35,11 @@ const prayerForm = z.object({
 });
 
 /** The first problem with each field. */
-const errorsOf = (error: z.ZodError): Errors =>
+export const errorsOf = (error: z.ZodError): Errors =>
   Object.fromEntries(error.issues.toReversed().map((issue) => [String(issue.path[0]), issue.message]));
 
 /** What was typed, to show again. */
-const typed = (form: Record<string, unknown>): Values =>
+export const typed = (form: Record<string, unknown>): Values =>
   Object.fromEntries(Object.entries(form).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 
 /** Changes whenever anything in the row does, so a save can tell that someone else got there first. */
@@ -48,11 +48,11 @@ const storyVersion = sql<string>`md5((to_jsonb(${story}) - 'media')::text)`;
 const prayerVersion = sql<string>`md5(${prayerItem}::text)`;
 
 /** Whether the row already holds these values: a second tap on the same button, not someone else's change. */
-const holds = (row: Record<string, unknown>, values: Record<string, unknown>) =>
+export const holds = (row: Record<string, unknown>, values: Record<string, unknown>) =>
   Object.entries(values).every(([name, value]) => JSON.stringify(row[name]) === JSON.stringify(value));
 
-const isLive = (at: Date | null | undefined) => !!at && at <= new Date();
-const isId = (value: unknown): value is string => z.uuid().safeParse(value).success;
+export const isLive = (at: Date | null | undefined) => !!at && at <= new Date();
+export const isId = (value: unknown): value is string => z.uuid().safeParse(value).success;
 
 /** Trips to one place repeat, so the name alone isn't enough. */
 const dated = (title: string, startsAt: Date) => `${title} (${day.format(startsAt)})`;
