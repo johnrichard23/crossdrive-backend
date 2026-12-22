@@ -72,6 +72,7 @@ ${
     : ""
 }
 <p class="hint">${status(at)}</p>
+${kind === "stories" ? (id ? `<p><a href="/admin/stories/${encodeURIComponent(id)}/photos">Photos</a></p><p class="hint">Save what you typed first.</p>` : `<p class="hint">Save a draft first, then add photos.</p>`) : ""}
 <form method="post" action="/admin/${kind}/${encodeURIComponent(id ?? "new")}">
 ${id ? `<input type="hidden" name="version" value="${escapeHtml(version)}">` : `<input type="hidden" name="newId" value="${escapeHtml(newId)}">`}
 ${fields}

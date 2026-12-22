@@ -529,6 +529,7 @@ export const pledge = pgTable(
 export type StoryMedia = {
   id: string;
   kind: "photo" | "video";
+  /** An https link, or `photo:<id>` for one in the `photo` table. */
   url: string;
   thumbnailUrl?: string;
   caption?: string;
@@ -562,6 +563,30 @@ export const story = pgTable(
     index("story_published_idx").on(table.publishedAt, table.id),
     index("story_event_idx").on(table.eventId),
   ],
+);
+
+/**
+ * A story's photo, already made small and cleaned of hidden data; the original
+ * is never kept. `consentFrom` is who agreed for the people in it, empty when
+ * nobody can be recognized. Only admins see that, and it never goes to the app.
+ */
+export const photo = pgTable(
+  "photo",
+  {
+    id: text("id").primaryKey(),
+    storyId: text("story_id")
+      .notNull()
+      .references(() => story.id, { onDelete: "cascade" }),
+    /** Up to 1200 pixels. */
+    large: bytea("large").notNull(),
+    /** Up to 400 pixels. */
+    small: bytea("small").notNull(),
+    consentFrom: text("consent_from"),
+    /** The admin who recorded it. The record stays when their account goes. */
+    addedBy: text("added_by").references(() => user.id, { onDelete: "set null" }),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("photo_story_idx").on(table.storyId), check("photo_consent_check", sql`length(${table.consentFrom}) between 1 and 200`)],
 );
 
 /**

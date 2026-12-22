@@ -43,7 +43,8 @@ const typed = (form: Record<string, unknown>): Values =>
   Object.fromEntries(Object.entries(form).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 
 /** Changes whenever anything in the row does, so a save can tell that someone else got there first. */
-const storyVersion = sql<string>`md5(${story}::text)`;
+// Photos have their own page, so adding one doesn't clash with text open in another tab.
+const storyVersion = sql<string>`md5((to_jsonb(${story}) - 'media')::text)`;
 const prayerVersion = sql<string>`md5(${prayerItem}::text)`;
 
 /** Whether the row already holds these values: a second tap on the same button, not someone else's change. */

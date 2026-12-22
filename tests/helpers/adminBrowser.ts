@@ -14,8 +14,8 @@ export function browser({ app }: TestApp) {
   };
   return {
     get: (path: string) => send(path),
-    submit: (path: string, form: Record<string, string>, origin = testConfig.appOrigin) =>
-      send(path, { method: "POST", headers: { Origin: origin }, body: new URLSearchParams(form) }),
+    submit: (path: string, form: Record<string, string> | FormData, origin = testConfig.appOrigin) =>
+      send(path, { method: "POST", headers: { Origin: origin }, body: form instanceof FormData ? form : new URLSearchParams(form) }),
     get cookie() {
       return cookie;
     },
