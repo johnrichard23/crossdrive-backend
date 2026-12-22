@@ -1,11 +1,10 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { codeAt } from "../src/admin/totp.ts";
 import { clearCount, hashedKey } from "../src/auth/throttle.ts";
 import * as schema from "../src/db/schema.ts";
-import { ana as member, ben, fakeBreachCheck, makeTestApp, post, signedIn, testConfig } from "./helpers/testApp.ts";
+import { ana, anaForm, browser, code, isIn, setUp, withAna } from "./helpers/adminBrowser.ts";
+import { ben, fakeBreachCheck, makeTestApp, post, signedIn, testConfig } from "./helpers/testApp.ts";
 
-type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
 const start = new Date("2026-12-01T00:00:00Z");
 
 beforeEach(() => {
@@ -17,52 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A browser: keeps the cookie, sends forms the way a page on our own site does. */
-function browser({ app }: TestApp) {
-  let cookie = "";
-  const send = async (path: string, init: RequestInit = {}) => {
-    const response = await app.request(path, { ...init, headers: { Cookie: cookie, ...init.headers } });
-    const set = response.headers.get("Set-Cookie");
-    if (set) cookie = set.split(";")[0] ?? "";
-    return response;
-  };
-  return {
-    get: (path: string) => send(path),
-    submit: (path: string, form: Record<string, string>, origin = testConfig.appOrigin) =>
-      send(path, { method: "POST", headers: { Origin: origin }, body: new URLSearchParams(form) }),
-    get cookie() {
-      return cookie;
-    },
-    set cookie(value) {
-      cookie = value;
-    },
-  };
-}
-
-const ana = { ...member, email: "admin@example.com" };
-const anaForm = { email: ana.email, password: ana.password };
-const code = (secret: string) => codeAt(secret, Math.floor(Date.now() / 30_000));
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
-
-/** Ana's account, which `testConfig` lists as an admin's. */
-async function withAna() {
-  const testApp = await makeTestApp();
-  const { token, id } = await signedIn(testApp, ana);
-  return { testApp, token, id };
-}
-
-/** Signs Ana in with her password and sets up her authenticator app. */
-async function setUp(testApp: TestApp) {
-  const web = browser(testApp);
-  await web.submit("/admin/sign-in", anaForm);
-  const secret = /name="secret" value="([A-Z2-7]{32})"/.exec(await (await web.get("/admin/code")).text())![1]!;
-  const done = await web.submit("/admin/set-up", { secret, code: code(secret) });
-  const backupCodes = (await done.text()).match(/[A-Z2-7]{4}(-[A-Z2-7]{4}){3}/g) ?? [];
-  return { web, secret, done, backupCodes };
-}
-
-/** Whether the browser sees the admin home. */
-const isIn = async (web: ReturnType<typeof browser>) => (await web.get("/admin")).status === 200;
 
 describe("the first sign-in", () => {
   test("password, then the authenticator app, then the admin home", async () => {

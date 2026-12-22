@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { and, eq, lt, sql } from "drizzle-orm";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { except } from "hono/combine";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -14,7 +14,8 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { adminKey, session as sessionTable } from "../db/schema.ts";
 import type { SendEmail } from "../email.ts";
-import { adminHomePage, adminSignInPage, backupCodesPage, codePage, setUpPage } from "./pages.ts";
+import { contentRoutes } from "./content.ts";
+import { adminHomePage, adminSignInPage, backupCodesPage, codePage, setUpPage, signInAgainPage } from "./pages.ts";
 import { matchingStep, newBase32 } from "./totp.ts";
 
 const cookieName = "crossdrive_admin";
@@ -43,7 +44,7 @@ export function adminPages(
   sendEmail: SendEmail,
   runInBackground = inBackground,
 ) {
-  const routes = new Hono();
+  const routes = new Hono<{ Variables: { adminName: string } }>();
   // The run-now jobs have their own token and no browser; every other form must come from our own pages.
   routes.use(except("/admin/jobs/*", csrf({ origin: config.appOrigin })));
 
@@ -79,12 +80,20 @@ export function adminPages(
     return used.length > 0;
   }
 
-  routes.get("/", async (c) => {
+  /** The one guard for everything behind the sign-in. */
+  const adminsOnly: MiddlewareHandler = async (c, next) => {
     const admin = await currentAdmin(c);
+    if (!admin?.passed && c.req.method === "POST") return html(c, signInAgainPage(), 401);
     if (!admin) return c.redirect("/admin/sign-in", 303);
     if (!admin.passed) return c.redirect("/admin/code", 303);
-    return html(c, adminHomePage(admin.user.name));
-  });
+    c.set("adminName", admin.user.name);
+    await next();
+  };
+  routes.get("/", adminsOnly, (c) => html(c, adminHomePage(c.get("adminName"))));
+
+  routes.use("/stories/*", adminsOnly);
+  routes.use("/prayers/*", adminsOnly);
+  routes.route("/", contentRoutes(db));
 
   routes.get("/sign-in", (c) => html(c, adminSignInPage()));
 
