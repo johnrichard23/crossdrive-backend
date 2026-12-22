@@ -3,7 +3,6 @@ import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { except } from "hono/combine";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
@@ -15,10 +14,13 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { adminKey, session as sessionTable } from "../db/schema.ts";
 import type { SendEmail } from "../email.ts";
+import type { Fetcher } from "../nations/job.ts";
+import type { Push } from "../push/push.ts";
 import { maxPhotoBytes } from "../stories/photos.ts";
 import { contentRoutes } from "./content.ts";
 import { eventAdminRoutes } from "./events.ts";
 import { givingAdminRoutes } from "./giving.ts";
+import { jobAdminRoutes } from "./jobs.ts";
 import { ministryAdminRoutes } from "./ministries.ts";
 import { ministryPostRoutes } from "./ministryPosts.ts";
 import { photoTooLargePage } from "./photoPages.ts";
@@ -50,13 +52,15 @@ const hashed = (code: string) => createHash("sha256").update(code).digest("hex")
 export function adminPages(
   auth: Auth,
   db: Db,
-  config: Pick<Config, "adminEmails" | "appOrigin" | "authSecret">,
+  config: Pick<Config, "adminEmails" | "appOrigin" | "authSecret" | "joshuaProjectKey">,
   sendEmail: SendEmail,
+  push: Push,
   runInBackground = inBackground,
+  fetcher?: Fetcher,
 ) {
   const routes = new Hono<{ Variables: { adminName: string; adminId: string } }>();
-  // The run-now jobs have their own token and no browser; every other form must come from our own pages.
-  routes.use(except("/admin/jobs/*", csrf({ origin: config.appOrigin })));
+  // Every form must come from our own pages.
+  routes.use(csrf({ origin: config.appOrigin }));
 
   const html = (c: Context, body: string, status: 200 | 400 | 401 | 403 | 429 = 200, headers = {}) =>
     c.html(body, status, { ...pageHeaders, ...headers });
@@ -107,6 +111,7 @@ export function adminPages(
   routes.use("/events/*", adminsOnly);
   routes.use("/ministries/*", adminsOnly);
   routes.use("/giving/*", adminsOnly);
+  routes.use("/jobs/*", adminsOnly);
   routes.route("/", contentRoutes(db));
   routes.route("/events", eventAdminRoutes(db));
   routes.route("/events", scheduleAdminRoutes(db));
@@ -117,6 +122,7 @@ export function adminPages(
     for (const to of config.adminEmails) runInBackground(() => sendEmail({ to, subject, text }));
   };
   routes.route("/giving", givingAdminRoutes(db, tellAdmins));
+  routes.route("/jobs", jobAdminRoutes(db, { key: config.joshuaProjectKey, push, fetcher }));
   // The photo plus a few bytes of form around it.
   const photoLimit = bodyLimit({ maxSize: maxPhotoBytes + 64 * 1024, onError: (c) => c.html(photoTooLargePage(), 413, pageHeaders) });
   for (const kind of ["stories", "events", "ministries"] as const) {

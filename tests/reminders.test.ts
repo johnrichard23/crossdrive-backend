@@ -4,7 +4,7 @@ import * as schema from "../src/db/schema.ts";
 import type { Outcome, Push, PushMessage, PushTarget } from "../src/push/push.ts";
 import { runReminderJob } from "../src/push/reminders.ts";
 import { addSampleEvents, testNow } from "./helpers/sampleEvents.ts";
-import { ana, ben, fakeBreachCheck, makeTestApp, signedIn, testConfig } from "./helpers/testApp.ts";
+import { ana, ben, fakeBreachCheck, makeTestApp, signedIn } from "./helpers/testApp.ts";
 
 type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
 
@@ -274,41 +274,5 @@ describe("the night-before reminder", () => {
   test("with no push keys at all it is off", async () => {
     const testApp = await setUp();
     expect(await runReminderJob(testApp.db, {}, { now: sixPm })).toBe("off");
-  });
-});
-
-describe("POST /admin/jobs/trip-reminders", () => {
-  const token = "t".repeat(40);
-  const runNow = (testApp: TestApp, header = token) =>
-    testApp.app.request("/admin/jobs/trip-reminders", { method: "POST", headers: { "X-Admin-Token": header } });
-
-  test("with the token: sends now, whatever the hour", async () => {
-    const { sent, push } = fakePush();
-    const testApp = await makeTestApp({ config: { ...testConfig, adminRunToken: token }, push });
-    await addSampleEvents(testApp.db);
-    const { id } = await signedIn(testApp, ana);
-    await register(testApp, id);
-    await addPhone(testApp, id);
-    vi.setSystemTime(manila("11T09:00"));
-
-    const response = await runNow(testApp);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ sent: 1, failed: 0 });
-    expect(sent).toHaveLength(1);
-  });
-
-  test("a wrong token is a 404", async () => {
-    const testApp = await makeTestApp({ config: { ...testConfig, adminRunToken: token }, push: fakePush().push });
-    expect((await runNow(testApp, "w".repeat(40))).status).toBe(404);
-  });
-
-  test("no push keys: says so", async () => {
-    const testApp = await makeTestApp({ config: { ...testConfig, adminRunToken: token } });
-
-    const response = await runNow(testApp);
-
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ message: "Push keys aren't set on this server." });
   });
 });

@@ -1,5 +1,4 @@
 import { adminPages } from "./admin/access.ts";
-import { adminRoutes } from "./admin/routes.ts";
 import { deviceRoutes } from "./push/devices.ts";
 import { createPush } from "./push/push.ts";
 import { runReminderJob } from "./push/reminders.ts";
@@ -43,8 +42,7 @@ app.route("/photos", photoRoutes(db, links));
 const prayer = prayerRoutes(auth, db);
 app.route("/prayer", prayer.feed);
 app.route("/prayers", prayer.prayers);
-app.route("/admin", adminPages(auth, db, config, sendEmail));
-app.route("/admin", adminRoutes(db, config, push));
+app.route("/admin", adminPages(auth, db, config, sendEmail, push));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);
