@@ -60,7 +60,7 @@ type TestApp = ReturnType<typeof createApp>;
 const backgroundOf = new WeakMap<TestApp, Set<Promise<void>>>();
 
 /** Waits for the app's background emails, so a test can check the outbox. */
-async function emailsSent(app: TestApp) {
+export async function emailsSent(app: TestApp) {
   const background = backgroundOf.get(app) ?? new Set();
   while (background.size > 0) await Promise.all([...background]);
 }
