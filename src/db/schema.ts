@@ -293,6 +293,21 @@ export const registrationDetails = pgTable("registration_details", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Who opened a person's emergency contact and health notes, and when. Goes with the registration. */
+export const detailsOpened = pgTable(
+  "registration_details_opened",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    registrationId: text("registration_id")
+      .notNull()
+      .references(() => registration.id, { onDelete: "cascade" }),
+    /** The record stays when the admin's account goes. */
+    openedBy: text("opened_by").references(() => user.id, { onDelete: "set null" }),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("registration_details_opened_registration_idx").on(table.registrationId), index("registration_details_opened_by_idx").on(table.openedBy)],
+);
+
 /** Raw file bytes. */
 const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
 

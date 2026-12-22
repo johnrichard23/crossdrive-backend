@@ -17,5 +17,5 @@ export const personalTables = {
   admin_key: "adminSignIn",
 } as const;
 
-/** Tables that only name the admin who did something. The row stays when they delete their account, without them. */
-export const anonymisedTables = ["photo"];
+/** Tables that point at the admin who did something. The row stays when they delete their account, without them. */
+export const anonymisedTables = ["photo", "registration_details_opened"];
