@@ -47,7 +47,7 @@ export function homeRoutes(auth: Auth, db: Db, links: PhotoLinks) {
     return c.json({
       nextTrip: next
         ? {
-            event: card(next, counted?.taken ?? 0, now),
+            event: card(next, counted?.taken ?? 0, now, links),
             fromPlace: next.meetupTown ?? undefined,
             me: meBlock(mine?.registration),
             meetup: meetupBlock(next, mine?.registration),

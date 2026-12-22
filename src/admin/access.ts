@@ -109,12 +109,12 @@ export function adminPages(
   routes.route("/events", scheduleAdminRoutes(db));
   routes.route("/ministries", ministryAdminRoutes(db));
   routes.route("/ministries", ministryPostRoutes(db));
-  routes.use(
-    "/stories/:id/photos",
-    // The photo plus a few bytes of form around it.
-    bodyLimit({ maxSize: maxPhotoBytes + 64 * 1024, onError: (c) => c.html(photoTooLargePage(), 413, pageHeaders) }),
-  );
-  routes.route("/stories", photoAdminRoutes(db));
+  // The photo plus a few bytes of form around it.
+  const photoLimit = bodyLimit({ maxSize: maxPhotoBytes + 64 * 1024, onError: (c) => c.html(photoTooLargePage(), 413, pageHeaders) });
+  for (const kind of ["stories", "events", "ministries"] as const) {
+    routes.use(`/${kind}/:id/photos`, photoLimit);
+    routes.route(`/${kind}`, photoAdminRoutes(db, kind));
+  }
 
   routes.get("/sign-in", (c) => html(c, adminSignInPage()));
 

@@ -9,6 +9,7 @@ import { countEvent, hashedKey, secondsToWait } from "../auth/throttle.ts";
 import type { Db } from "../db/client.ts";
 import { event, eventRole, registration, registrationDetails } from "../db/schema.ts";
 import { shownChannels } from "../giving/channels.ts";
+import type { PhotoLinks } from "../stories/photos.ts";
 
 export type EventRow = typeof event.$inferSelect;
 type RegistrationRow = typeof registration.$inferSelect;
@@ -88,7 +89,7 @@ export const meetupBlock = (row: EventRow, mine: RegistrationRow | undefined) =>
   mine?.status === "going" && row.meetupPoint && row.meetupTime ? { point: row.meetupPoint, time: row.meetupTime } : undefined;
 
 /** The app's `EventDTO`. Missing values are left out, not sent as null. */
-export function card(row: EventRow, taken: number, now: Date) {
+export function card(row: EventRow, taken: number, now: Date, links: PhotoLinks) {
   const status = row.closed || row.startsAt <= now ? "closed" : row.capacity !== null && taken >= row.capacity ? "full" : "open";
   return {
     id: row.id,
@@ -103,12 +104,12 @@ export function card(row: EventRow, taken: number, now: Date) {
     capacity: row.capacity ?? undefined,
     registeredCount: taken,
     status,
-    heroImageURL: row.heroImageUrl ?? undefined,
+    heroImageURL: links.cover(row.photos) ?? row.heroImageUrl ?? undefined,
   };
 }
 
 /** Public event reads: `GET events` and `GET events/{id}`. A signed-in caller also gets their own registration. */
-export function eventRoutes(auth: Auth, db: Db) {
+export function eventRoutes(auth: Auth, db: Db, links: PhotoLinks) {
   const routes = new Hono();
 
   routes.use(readLimit(db));
@@ -129,7 +130,7 @@ export function eventRoutes(auth: Auth, db: Db) {
     // shortcut: no paging, capped at 100; add a cursor if there are ever that many upcoming events.
     const rows = await db.select().from(event).where(visible(now)).orderBy(asc(event.startsAt), asc(event.id)).limit(100);
     const taken = await takenByEvent(rows.map((row) => row.id));
-    return c.json(rows.map((row) => card(row, taken.get(row.id) ?? 0, now)));
+    return c.json(rows.map((row) => card(row, taken.get(row.id) ?? 0, now, links)));
   });
 
   routes.get("/:id", async (c) => {
@@ -169,10 +170,10 @@ export function eventRoutes(auth: Auth, db: Db) {
     const hasLocation = row.locationName && row.latitude !== null && row.longitude !== null;
 
     return c.json({
-      event: card(row, taken, now),
+      event: card(row, taken, now, links),
       summary: row.summary,
       background: row.background,
-      photos: row.photos.filter((photo) => photo.hasConsent).map((photo) => photo.url),
+      photos: links.shown(row.photos).map((photo) => photo.url),
       roles: roles.map((role) => ({
         id: role.id,
         name: role.name,

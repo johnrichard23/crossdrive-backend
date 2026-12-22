@@ -7,7 +7,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { maxReceiptBytes, receiptTooLarge } from "./account/receipts.ts";
 
 const receiptPath = /^\/me\/registrations\/[^/]+\/payment-sent$/;
-const photoPath = /^\/admin\/stories\/[^/]+\/photos$/;
+const photoPath = /^\/admin\/(?:stories|events|ministries)\/[^/]+\/photos$/;
 
 /** A failed query's message lists every value it was saving, so only the database's error code is kept. */
 function safeStack(error: Error) {

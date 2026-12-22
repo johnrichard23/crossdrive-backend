@@ -26,10 +26,12 @@ const shown = (media: StoryMedia[], links: PhotoLinks) =>
       return { ...item, url: links.to(id, "large"), thumbnailUrl: links.to(id, "small"), isOurs: true };
     })
     .filter((item) => item.hasConsent === true && (isHttps(item.url) || "isOurs" in item))
+    // Ours first, so the cover an admin picks comes before any old web links.
+    .sort((a, b) => Number("isOurs" in b) - Number("isOurs" in a))
     .map((item) => ({ ...item, thumbnailUrl: isHttps(item.thumbnailUrl) || "isOurs" in item ? item.thumbnailUrl : undefined }));
 
 /** The soonest published event of each kind that hasn't started, as the app's event card. */
-async function nextTrips(db: Db, kinds: string[], now: Date) {
+async function nextTrips(db: Db, kinds: string[], now: Date, links: PhotoLinks) {
   const eventKinds = kinds.filter((kind): kind is "trip" | "camp" => kind === "trip" || kind === "camp");
   const found = new Map<string, ReturnType<typeof card>>();
   for (const kind of new Set(eventKinds)) {
@@ -44,7 +46,7 @@ async function nextTrips(db: Db, kinds: string[], now: Date) {
       .select({ taken: sql<number>`count(*)::int` })
       .from(registration)
       .where(and(eq(registration.eventId, next.id), holdsPlace));
-    found.set(kind, card(next, counted?.taken ?? 0, now));
+    found.set(kind, card(next, counted?.taken ?? 0, now, links));
   }
   return found;
 }
@@ -144,7 +146,7 @@ export function storyRoutes(db: Db, links: PhotoLinks) {
       .orderBy(desc(publishedMs), desc(story.id))
       .limit(pageSize + 1);
     const page = rows.slice(0, pageSize);
-    const next = await nextTrips(db, page.map((row) => row.kind), now);
+    const next = await nextTrips(db, page.map((row) => row.kind), now, links);
     return c.json({
       items: page.map((row) => storyBody(row, next, links)),
       nextCursor: rows.length > pageSize ? encodeCursor(page.at(-1)!) : undefined,
@@ -156,7 +158,7 @@ export function storyRoutes(db: Db, links: PhotoLinks) {
     const id = c.req.param("id");
     const [row] = id.length > 100 ? [] : await db.select().from(story).where(and(eq(story.id, id), storyPublished(now)));
     if (!row) throw new HTTPException(404, { message: "We couldn't find that story." });
-    return c.json(storyBody(row, await nextTrips(db, [row.kind], now), links));
+    return c.json(storyBody(row, await nextTrips(db, [row.kind], now, links), links));
   });
 
   return routes;
