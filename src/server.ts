@@ -6,6 +6,7 @@ import { runNationJob } from "./nations/job.ts";
 import { prayerRoutes } from "./prayer/routes.ts";
 import { photoLinks, photoRoutes } from "./stories/photos.ts";
 import { storyRoutes } from "./stories/routes.ts";
+import { remindToCheckGiving } from "./giving/checkReminder.ts";
 import { pledgeRoutes } from "./giving/routes.ts";
 import { ministryRoutes } from "./ministries/routes.ts";
 import { homeRoutes } from "./home/routes.ts";
@@ -59,6 +60,12 @@ setInterval(deleteOldReceipts, 24 * 60 * 60 * 1000).unref();
 const fetchNation = () => runNationJob(db, { key: config.joshuaProjectKey });
 void fetchNation();
 setInterval(fetchNation, 60 * 60 * 1000).unref();
+
+// Emails admins before a giving account's 90-day check runs out: at start-up,
+// then every hour. Each admin gets one a day.
+const remindAdmins = () => void remindToCheckGiving(db, { ...config, sendEmail });
+remindAdmins();
+setInterval(remindAdmins, 60 * 60 * 1000).unref();
 
 // Trip reminders: at start-up, then just after every hour. It sends from 6 pm
 // Manila; the later evening runs catch what failed. Off without push keys.
