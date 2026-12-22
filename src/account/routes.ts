@@ -121,6 +121,7 @@ export function accountRoutes(auth: Auth, db: Db) {
       .from(schema.device)
       .where(eq(schema.device.userId, id))
       .orderBy(schema.device.updatedAt);
+    const [adminSignIn] = await db.select({ setUpAt: schema.adminKey.createdAt }).from(schema.adminKey).where(eq(schema.adminKey.userId, id));
     const pledges = await db
       .select()
       .from(schema.pledge)
@@ -145,6 +146,7 @@ export function accountRoutes(auth: Auth, db: Db) {
       prayers: prayers.map((tap) => ({ prayer: tap.prayerId, day: tap.day })),
       nationPrayers,
       devices,
+      adminSignIn: adminSignIn ?? null,
       pledges: pledges.map((p) => ({
         reference: p.reference,
         ministry: p.ministryId,

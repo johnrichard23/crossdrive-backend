@@ -4,7 +4,7 @@
  */
 
 /** Makes text safe to put inside HTML, including attribute values. */
-function escapeHtml(text: string) {
+export function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
@@ -15,7 +15,7 @@ export const pageHeaders = {
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-function page(title: string, body: string) {
+export function page(title: string, body: string) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -32,12 +32,18 @@ function page(title: string, body: string) {
   input { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; border: 1px solid #8e8e93; border-radius: 10px; }
   button { margin-top: 24px; width: 100%; min-height: 48px; font: inherit; font-weight: 600; color: #fff; background: #1c1c1e; border: 0; border-radius: 12px; }
   input:focus-visible, button:focus-visible { outline: 3px solid #0a66c2; outline-offset: 2px; }
+  li { margin: 0 0 12px; }
+  code { font-size: 1.0625rem; overflow-wrap: anywhere; }
+  a { color: #0a58a8; }
+  .quiet { color: inherit; background: none; border: 1px solid #8e8e93; }
   @media (prefers-color-scheme: dark) {
     body { color: #f2f2f7; background: #000; }
     .hint { color: #aeaeb2; }
     .error { color: #ff8a80; }
     input { color: #f2f2f7; background: #1c1c1e; border-color: #8e8e93; }
     button { color: #000; background: #f2f2f7; }
+    a { color: #8ab4f8; }
+    .quiet { color: inherit; background: none; }
   }
 </style>
 </head>

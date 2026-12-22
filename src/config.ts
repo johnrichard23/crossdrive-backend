@@ -19,6 +19,8 @@ export type Config = {
   joshuaProjectKey?: string | undefined;
   /** Lets the owner run the daily job by hand, until admin sign-in exists. Off without it. */
   adminRunToken?: string | undefined;
+  /** Whose accounts open the admin pages, in small letters. */
+  adminEmails: string[];
   /** Apple's push key. Without it iPhones get no notifications. */
   apns?: { keyId: string; teamId: string; privateKey: string } | undefined;
   /** Firebase's service account. Without it Android phones get no notifications. */
@@ -81,6 +83,7 @@ const schema = z
     // Letters and digits only: it goes into a web address.
     JOSHUA_PROJECT_KEY: z.string().regex(/^[A-Za-z0-9]{8,64}$/).optional(),
     ADMIN_RUN_TOKEN: z.string().min(32).optional(),
+    ADMIN_EMAILS: list.transform((emails) => emails.map((email) => email.toLowerCase())).pipe(z.array(z.email())),
     APNS_KEY_ID: z.string().regex(/^[A-Z0-9]{10}$/).optional(),
     APNS_TEAM_ID: z.string().regex(/^[A-Z0-9]{10}$/).optional(),
     APNS_PRIVATE_KEY: privateKey("ec").optional(),
@@ -117,6 +120,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     googleClientIds: data.GOOGLE_CLIENT_IDS,
     joshuaProjectKey: data.JOSHUA_PROJECT_KEY,
     adminRunToken: data.ADMIN_RUN_TOKEN,
+    adminEmails: data.ADMIN_EMAILS,
     apns:
       data.APNS_KEY_ID && data.APNS_TEAM_ID && data.APNS_PRIVATE_KEY
         ? { keyId: data.APNS_KEY_ID, teamId: data.APNS_TEAM_ID, privateKey: data.APNS_PRIVATE_KEY }

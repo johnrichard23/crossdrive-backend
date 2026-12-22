@@ -63,12 +63,26 @@ export const session = pgTable(
     updatedAt: timestamp("updated_at").notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    /** Until when this session may open the admin pages. Set only after the authenticator code. */
+    adminUntil: timestamp("admin_until", { withTimezone: true }),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
   },
   (table) => [index("session_user_id_idx").on(table.userId)],
 );
+
+/** An admin's authenticator app. The secret is encrypted; backup codes are hashes, removed as they're used. */
+export const adminKey = pgTable("admin_key", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  /** The 30-second step of the last code used, so no code works twice. */
+  lastStep: integer("last_step").notNull(),
+  backupCodes: text("backup_codes").array().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const account = pgTable(
   "account",

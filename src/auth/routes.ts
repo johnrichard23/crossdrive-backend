@@ -224,14 +224,39 @@ export async function optionalUser(auth: Auth, c: Context) {
   return (await currentSession(auth, c))?.user ?? null;
 }
 
-async function currentSession(auth: Auth, c: Context) {
-  const token = bearerToken(c.req.header("Authorization"));
+const currentSession = (auth: Auth, c: Context) => sessionOf(auth, bearerToken(c.req.header("Authorization")));
+
+/** The session and person a token belongs to, or null. */
+export async function sessionOf(auth: Auth, token: string | undefined) {
   // A database error must stay a 500: the app reads a 401 as "signed out".
   return token ? await auth.api.getSession({ headers: new Headers({ Authorization: `Bearer ${token}` }) }) : null;
 }
 
+/** Checks an email and password and starts a session. The app and the admin pages share its limits and errors. */
+export async function signInWithEmail(auth: Auth, db: Db, input: unknown, forwardedFor: string | undefined) {
+  const body = parse(signInBody, input);
+  // Counted for every email, with an account or not, so the limit reveals nothing.
+  const failures = emailKey("sign-in-failures", body.email);
+  const wait = await secondsToWait(db, failures, SIGN_IN_FAILURES_PER_HOUR, 60 * 60);
+  if (wait > 0) throw tooManyTries(wait);
+  const response = await callAuth(auth, "/sign-in/email", { body, ip: clientIp(forwardedFor) }).catch(async (error: unknown) => {
+    if (error instanceof HTTPException && error.status === 401) await countEvent(db, failures, 60 * 60);
+    throw error;
+  });
+  await clearCount(db, failures);
+  // The bearer plugin puts the signed token in this header.
+  const token = response.headers.get("set-auth-token");
+  if (!token) throw new Error("better-auth sign-in gave no token");
+  const { user } = (await response.json()) as { user: { id: string; name: string } };
+  return { token, user };
+}
+
+/** Ends a session on the server. */
+export const signOut = (auth: Auth, token: string, forwardedFor?: string) =>
+  callAuth(auth, "/sign-out", { token, body: {}, ip: clientIp(forwardedFor) });
+
 /** The app-shaped auth routes the iOS app calls (`/auth/...`). */
-export function authRoutes(auth: Auth, db: Db) {
+export function authRoutes(auth: Auth, db: Db, adminEmails: string[]) {
   const routes = new Hono();
 
   routes.post("/sign-up", async (c) => {
@@ -249,23 +274,7 @@ export function authRoutes(auth: Auth, db: Db) {
   });
 
   routes.post("/sign-in", async (c) => {
-    const body = parse(signInBody, await c.req.json());
-    // Counted for every email, with an account or not, so the limit reveals nothing.
-    const failures = emailKey("sign-in-failures", body.email);
-    const wait = await secondsToWait(db, failures, SIGN_IN_FAILURES_PER_HOUR, 60 * 60);
-    if (wait > 0) throw tooManyTries(wait);
-    const response = await callAuth(auth, "/sign-in/email", {
-      body,
-      ip: clientIp(c.req.header("X-Forwarded-For")),
-    }).catch(async (error: unknown) => {
-      if (error instanceof HTTPException && error.status === 401) await countEvent(db, failures, 60 * 60);
-      throw error;
-    });
-    await clearCount(db, failures);
-    // The bearer plugin puts the signed token in this header.
-    const token = response.headers.get("set-auth-token");
-    if (!token) throw new Error("better-auth sign-in gave no token");
-    const { user } = (await response.json()) as { user: { id: string; name: string } };
+    const { token, user } = await signInWithEmail(auth, db, await c.req.json(), c.req.header("X-Forwarded-For"));
     return c.json(tokensReply(token, SESSION_SECONDS, user));
   });
 
@@ -321,7 +330,7 @@ export function authRoutes(auth: Auth, db: Db) {
   routes.post("/sign-out", async (c) => {
     const token = bearerToken(c.req.header("Authorization"));
     // Nothing to end without a token; the app signs out locally either way.
-    if (token) await callAuth(auth, "/sign-out", { token, body: {}, ip: clientIp(c.req.header("X-Forwarded-For")) });
+    if (token) await signOut(auth, token, c.req.header("X-Forwarded-For"));
     return c.json({});
   });
 
@@ -329,6 +338,10 @@ export function authRoutes(auth: Auth, db: Db) {
   // shortcut: a valid session is enough, no fresh password or Apple sign-in; add one when the app asks for it (stories.md).
   routes.post("/delete-user", async (c) => {
     const user = await signedInUser(auth, c);
+    // Deleting would drop the authenticator app too: whoever has the inbox could sign up again and set up their own.
+    if (adminEmails.includes(user.email)) {
+      throw new HTTPException(400, { message: "This is an admin account. Ask the team to take it off the admin list first." });
+    }
     await db.transaction(async (tx) => {
       // Unused reset links hold the user id; counters hold a hash of the email.
       await tx.delete(schema.verification).where(eq(schema.verification.value, user.id));
