@@ -4,6 +4,9 @@ import { givingChannel } from "../db/schema.ts";
 
 const ninetyDays = 90 * 24 * 60 * 60 * 1000;
 
+/** When a check runs out and the app stops showing the channel. */
+export const checkEnds = (checkedAt: Date) => new Date(checkedAt.getTime() + ninetyDays);
+
 /**
  * The GCash number and bank account people may be shown: verified by an admin
  * in the last 90 days (app security §3.2). Pending, hidden or stale ones are left out.

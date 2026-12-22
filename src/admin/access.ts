@@ -18,6 +18,7 @@ import type { SendEmail } from "../email.ts";
 import { maxPhotoBytes } from "../stories/photos.ts";
 import { contentRoutes } from "./content.ts";
 import { eventAdminRoutes } from "./events.ts";
+import { givingAdminRoutes } from "./giving.ts";
 import { ministryAdminRoutes } from "./ministries.ts";
 import { ministryPostRoutes } from "./ministryPosts.ts";
 import { photoTooLargePage } from "./photoPages.ts";
@@ -105,12 +106,17 @@ export function adminPages(
   routes.use("/prayers/*", adminsOnly);
   routes.use("/events/*", adminsOnly);
   routes.use("/ministries/*", adminsOnly);
+  routes.use("/giving/*", adminsOnly);
   routes.route("/", contentRoutes(db));
   routes.route("/events", eventAdminRoutes(db));
   routes.route("/events", scheduleAdminRoutes(db));
   routes.route("/events", registrationAdminRoutes(db));
   routes.route("/ministries", ministryAdminRoutes(db));
   routes.route("/ministries", ministryPostRoutes(db));
+  const tellAdmins = (subject: string, text: string) => {
+    for (const to of config.adminEmails) runInBackground(() => sendEmail({ to, subject, text }));
+  };
+  routes.route("/giving", givingAdminRoutes(db, tellAdmins));
   // The photo plus a few bytes of form around it.
   const photoLimit = bodyLimit({ maxSize: maxPhotoBytes + 64 * 1024, onError: (c) => c.html(photoTooLargePage(), 413, pageHeaders) });
   for (const kind of ["stories", "events", "ministries"] as const) {
