@@ -1,3 +1,4 @@
+import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 
 /** The server's settings, read once at start-up. */
@@ -18,6 +19,10 @@ export type Config = {
   joshuaProjectKey?: string | undefined;
   /** Lets the owner run the daily job by hand, until admin sign-in exists. Off without it. */
   adminRunToken?: string | undefined;
+  /** Apple's push key. Without it iPhones get no notifications. */
+  apns?: { keyId: string; teamId: string; privateKey: string } | undefined;
+  /** Firebase's service account. Without it Android phones get no notifications. */
+  fcm?: { projectId: string; clientEmail: string; privateKey: string } | undefined;
 };
 
 /** "a, b" -> ["a", "b"]; empty or missing -> []. */
@@ -25,6 +30,32 @@ const list = z
   .string()
   .optional()
   .transform((value) => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean));
+
+/** Host settings are often one line, with "\\n" where the key file has line breaks. */
+const privateKey = (type: "ec" | "rsa") =>
+  z
+    .string()
+    .transform((value) => value.replaceAll("\\n", "\n"))
+    .refine((value) => {
+      try {
+        return createPrivateKey(value).asymmetricKeyType === type;
+      } catch {
+        return false;
+      }
+    });
+
+/** The file Firebase gives you, pasted whole. */
+const serviceAccount = z
+  .string()
+  .transform((value, context) => {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue("not JSON");
+      return z.NEVER;
+    }
+  })
+  .pipe(z.object({ project_id: z.string().regex(/^[a-z0-9-]{4,40}$/), client_email: z.email(), private_key: privateKey("rsa") }));
 
 /** Bad settings. The message names the variables, never their values. */
 export class ConfigError extends Error {
@@ -50,9 +81,15 @@ const schema = z
     // Letters and digits only: it goes into a web address.
     JOSHUA_PROJECT_KEY: z.string().regex(/^[A-Za-z0-9]{8,64}$/).optional(),
     ADMIN_RUN_TOKEN: z.string().min(32).optional(),
+    APNS_KEY_ID: z.string().regex(/^[A-Z0-9]{10}$/).optional(),
+    APNS_TEAM_ID: z.string().regex(/^[A-Z0-9]{10}$/).optional(),
+    APNS_PRIVATE_KEY: privateKey("ec").optional(),
+    FCM_SERVICE_ACCOUNT: serviceAccount.optional(),
   })
   // Facebook needs both: the secret checks classic access tokens with Facebook.
   .refine((env) => !env.FACEBOOK_APP_ID === !env.FACEBOOK_APP_SECRET, { path: ["FACEBOOK_APP_SECRET"] })
+  // Apple's three go together.
+  .refine((env) => !env.APNS_KEY_ID === !env.APNS_PRIVATE_KEY && !env.APNS_TEAM_ID === !env.APNS_PRIVATE_KEY, { path: ["APNS_PRIVATE_KEY"] })
   // HTTPS only once the app is live (rules §4).
   .refine((env) => env.NODE_ENV !== "production" || env.APP_ORIGIN.startsWith("https://"), {
     path: ["APP_ORIGIN"],
@@ -80,5 +117,14 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     googleClientIds: data.GOOGLE_CLIENT_IDS,
     joshuaProjectKey: data.JOSHUA_PROJECT_KEY,
     adminRunToken: data.ADMIN_RUN_TOKEN,
+    apns:
+      data.APNS_KEY_ID && data.APNS_TEAM_ID && data.APNS_PRIVATE_KEY
+        ? { keyId: data.APNS_KEY_ID, teamId: data.APNS_TEAM_ID, privateKey: data.APNS_PRIVATE_KEY }
+        : undefined,
+    fcm: data.FCM_SERVICE_ACCOUNT && {
+      projectId: data.FCM_SERVICE_ACCOUNT.project_id,
+      clientEmail: data.FCM_SERVICE_ACCOUNT.client_email,
+      privateKey: data.FCM_SERVICE_ACCOUNT.private_key,
+    },
   };
 }

@@ -1,3 +1,4 @@
+import { generateKeyPairSync, type KeyObject } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { ConfigError, loadConfig } from "../src/config.ts";
 
@@ -44,6 +45,8 @@ describe("loadConfig", () => {
       googleClientIds: [],
       joshuaProjectKey: undefined,
       adminRunToken: undefined,
+      apns: undefined,
+      fcm: undefined,
     });
   });
 
@@ -83,6 +86,33 @@ describe("loadConfig", () => {
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as Error).message).toMatch(/JOSHUA_PROJECT_KEY|ADMIN_RUN_TOKEN/);
     for (const value of Object.values(overrides)) expect((error as Error).message).not.toContain(value);
+  });
+
+  const pem = (key: KeyObject) => key.export({ type: "pkcs8", format: "pem" }).toString();
+  const appleKey = pem(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey);
+  const googleKey = pem(generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey);
+  const apple = { APNS_KEY_ID: "ABC123DEFG", APNS_TEAM_ID: "DEF123GHIJ", APNS_PRIVATE_KEY: appleKey };
+  const google = { project_id: "crossdrive-test", client_email: "push@crossdrive-test.iam.gserviceaccount.com", private_key: googleKey };
+
+  test("reads the push keys, with real or written-out line breaks", () => {
+    const config = loadConfig(validEnv({ ...apple, APNS_PRIVATE_KEY: appleKey.replaceAll("\n", "\\n"), FCM_SERVICE_ACCOUNT: JSON.stringify(google) }));
+
+    expect(config.apns).toEqual({ keyId: "ABC123DEFG", teamId: "DEF123GHIJ", privateKey: appleKey });
+    expect(config.fcm).toEqual({ projectId: "crossdrive-test", clientEmail: google.client_email, privateKey: googleKey });
+  });
+
+  test.each([
+    ["an Apple key without its ids", { APNS_PRIVATE_KEY: appleKey }],
+    ["Apple ids without the key", { ...apple, APNS_PRIVATE_KEY: undefined }],
+    ["an Apple key that isn't a key", { ...apple, APNS_PRIVATE_KEY: "nonsense-value" }],
+    ["the wrong kind of Apple key", { ...apple, APNS_PRIVATE_KEY: googleKey }],
+    ["a Firebase account that isn't JSON", { FCM_SERVICE_ACCOUNT: "nonsense-value" }],
+    ["a Firebase account with a missing part", { FCM_SERVICE_ACCOUNT: JSON.stringify({ ...google, private_key: undefined }) }],
+  ])("rejects %s, without printing it", (_, overrides) => {
+    const error = errorFrom(validEnv(overrides)) as Error;
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.message).toMatch(/^Missing or invalid settings: (APNS_\w+|FCM_SERVICE_ACCOUNT)$/);
   });
 
   test("defaults the port to 3000", () => {

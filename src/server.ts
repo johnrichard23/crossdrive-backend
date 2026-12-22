@@ -1,4 +1,7 @@
-import { adminRoutes } from "./nations/routes.ts";
+import { adminRoutes } from "./admin/routes.ts";
+import { deviceRoutes } from "./push/devices.ts";
+import { createPush } from "./push/push.ts";
+import { runReminderJob } from "./push/reminders.ts";
 import { runNationJob } from "./nations/job.ts";
 import { prayerRoutes } from "./prayer/routes.ts";
 import { storyRoutes } from "./stories/routes.ts";
@@ -21,10 +24,12 @@ import { resendSender } from "./email.ts";
 const config = loadConfig(process.env);
 const db = createDb(config.databaseUrl);
 const auth = createAuth(config, db, resendSender(config.resendApiKey, config.emailFrom));
+const push = createPush(config);
 const app = createApp();
 app.route("/auth", authRoutes(auth, db));
 app.route("/me", accountRoutes(auth, db));
 app.route("/me", tripRoutes(auth, db));
+app.route("/me", deviceRoutes(auth, db));
 app.route("/events", eventRoutes(auth, db));
 app.route("/home", homeRoutes(auth, db));
 app.route("/ministries", ministryRoutes(auth, db));
@@ -33,7 +38,7 @@ app.route("/stories", storyRoutes(db));
 const prayer = prayerRoutes(auth, db);
 app.route("/prayer", prayer.feed);
 app.route("/prayers", prayer.prayers);
-app.route("/admin", adminRoutes(db, config));
+app.route("/admin", adminRoutes(db, config, push));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);
@@ -50,6 +55,18 @@ setInterval(deleteOldReceipts, 24 * 60 * 60 * 1000).unref();
 const fetchNation = () => runNationJob(db, { key: config.joshuaProjectKey });
 void fetchNation();
 setInterval(fetchNation, 60 * 60 * 1000).unref();
+
+// Trip reminders: at start-up, then just after every hour. It sends from 6 pm
+// Manila; the later evening runs catch what failed. Off without push keys.
+const remind = () => void runReminderJob(db, push);
+const hourMs = 60 * 60 * 1000;
+const afterNextHour = () =>
+  setTimeout(() => {
+    remind();
+    afterNextHour();
+  }, hourMs - (Date.now() % hourMs) + 1000).unref();
+remind();
+afterNextHour();
 
 // Render sends SIGTERM before replacing the server: finish open requests, then exit.
 process.on("SIGTERM", () => {

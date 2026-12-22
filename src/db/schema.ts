@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { linkSchemes } from "../push/devices.ts";
 import {
   customType,
   date,
@@ -249,6 +250,8 @@ export const registration = pgTable(
     packed: text("packed").array().notNull().default(sql`'{}'::text[]`),
     /** The night-before push (story 14). On unless the person turns it off. */
     remindNightBefore: boolean("remind_night_before").notNull().default(true),
+    /** The trip day (Manila) the push went out for, so nobody gets it twice. */
+    remindedFor: date("reminded_for"),
   },
   (table) => [
     check("registration_status_check", sql`${table.status} in ('pending', 'going', 'waitlisted', 'cancelled')`),
@@ -634,4 +637,37 @@ export const nationPrayed = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
   },
   (table) => [primaryKey({ columns: [table.nationId, table.userId] }), index("nation_prayed_user_idx").on(table.userId)],
+);
+
+/**
+ * A phone that gets a person's notifications. The token is the phone's address
+ * at Apple or Google: one row per phone, owned by whoever signed in on it last.
+ */
+export const device = pgTable(
+  "device",
+  {
+    token: text("token").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** The sign-in that registered it: signing out or resetting the password forgets the phone too. */
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => session.id, { onDelete: "cascade" }),
+    platform: text("platform", { enum: ["ios", "android"] }).notNull(),
+    /** Which of Apple's two servers knows this token. Null on Android. */
+    environment: text("environment", { enum: ["sandbox", "production"] }),
+    /** The build that registered it, such as "com.crossdrivemissions.crossdrive.debug". */
+    appId: text("app_id").$type<keyof typeof linkSchemes>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("device_platform_check", sql`${table.platform} in ('ios', 'android')`),
+    check(
+      "device_environment_check",
+      sql`(${table.platform} = 'ios' and ${table.environment} is not null and ${table.environment} in ('sandbox', 'production')) or (${table.platform} = 'android' and ${table.environment} is null)`,
+    ),
+    index("device_user_idx").on(table.userId),
+    index("device_session_idx").on(table.sessionId),
+  ],
 );
