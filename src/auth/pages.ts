@@ -29,9 +29,11 @@ export function page(title: string, body: string) {
   label { display: block; font-weight: 600; margin: 24px 0 4px; }
   .hint { color: #55555a; font-size: 0.9375rem; margin: 0 0 8px; }
   .error { color: #b3261e; font-weight: 600; }
-  input { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; border: 1px solid #8e8e93; border-radius: 10px; }
+  input, textarea, select { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; border: 1px solid #8e8e93; border-radius: 10px; }
   button { margin-top: 24px; width: 100%; min-height: 48px; font: inherit; font-weight: 600; color: #fff; background: #1c1c1e; border: 0; border-radius: 12px; }
-  input:focus-visible, button:focus-visible { outline: 3px solid #0a66c2; outline-offset: 2px; }
+  textarea { resize: vertical; }
+  select { background: #fff; color: inherit; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #0a66c2; outline-offset: 2px; }
   li { margin: 0 0 12px; }
   code { font-size: 1.0625rem; overflow-wrap: anywhere; }
   a { color: #0a58a8; }
@@ -40,7 +42,7 @@ export function page(title: string, body: string) {
     body { color: #f2f2f7; background: #000; }
     .hint { color: #aeaeb2; }
     .error { color: #ff8a80; }
-    input { color: #f2f2f7; background: #1c1c1e; border-color: #8e8e93; }
+    input, textarea, select { color-scheme: dark; color: #f2f2f7; background: #1c1c1e; border-color: #8e8e93; }
     button { color: #000; background: #f2f2f7; }
     a { color: #8ab4f8; }
     .quiet { color: inherit; background: none; }
