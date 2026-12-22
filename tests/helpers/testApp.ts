@@ -1,4 +1,3 @@
-import { adminRoutes } from "../../src/admin/routes.ts";
 import { adminPages } from "../../src/admin/access.ts";
 import { deviceRoutes } from "../../src/push/devices.ts";
 import type { Push } from "../../src/push/push.ts";
@@ -106,8 +105,7 @@ export async function makeTestApp({
   const prayer = prayerRoutes(auth, db);
   app.route("/prayer", prayer.feed);
   app.route("/prayers", prayer.prayers);
-  app.route("/admin", adminPages(auth, db, config, sendEmail ?? toOutbox, runInBackground));
-  app.route("/admin", adminRoutes(db, config, push, joshuaFetcher));
+  app.route("/admin", adminPages(auth, db, config, sendEmail ?? toOutbox, push, runInBackground, joshuaFetcher));
   return { app, db, auth, outbox };
 }
 

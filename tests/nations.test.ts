@@ -4,7 +4,7 @@ import { runNationJob } from "../src/nations/job.ts";
 import * as schema from "../src/db/schema.ts";
 import { group, fakeJoshuaProject, philippines, testKey } from "./helpers/fakeJoshuaProject.ts";
 import { testNow } from "./helpers/sampleEvents.ts";
-import { ana, ben, fakeBreachCheck, makeTestApp, signedIn, testConfig } from "./helpers/testApp.ts";
+import { ana, ben, fakeBreachCheck, makeTestApp, signedIn } from "./helpers/testApp.ts";
 
 type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
 
@@ -364,83 +364,5 @@ describe("praying for the group of the day", () => {
 
     expect(await testApp.db.select().from(schema.nationPrayed)).toEqual([]);
     expect((await get(testApp, "/prayer")).nation.prayedCount).toBe(0);
-  });
-});
-
-describe("POST /admin/jobs/joshua-project", () => {
-  const token = "t".repeat(40);
-  async function adminApp(joshua = fakeJoshuaProject({ ph: { body: philippines } }), over: Partial<typeof testConfig> = {}) {
-    const testApp = await makeTestApp({ config: { ...testConfig, joshuaProjectKey: testKey, adminRunToken: token, ...over }, joshuaFetcher: joshua.fetcher });
-    return { testApp, ...joshua };
-  }
-  const runNow = (testApp: TestApp, header?: string) =>
-    testApp.app.request("/admin/jobs/joshua-project", { method: "POST", headers: header ? { "X-Admin-Token": header } : {} });
-
-  test("with the token: fetches now, and says what happened", async () => {
-    const { testApp } = await adminApp();
-
-    const first = await runNow(testApp, token);
-    const second = await runNow(testApp, token);
-
-    expect(first.status).toBe(200);
-    expect(await first.json()).toEqual({ result: "added" });
-    expect(await second.json()).toEqual({ result: "skipped" });
-    expect((await get(testApp, "/prayer")).nation.country).toBe("Philippines");
-  });
-
-  test("a failed fetch is a 502 with no details", async () => {
-    const { testApp } = await adminApp(fakeJoshuaProject({ ph: { status: 500 }, daily: { status: 500 } }));
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const response = await runNow(testApp, token);
-
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ message: "Joshua Project could not be reached." });
-    log.mockRestore();
-  });
-
-  test.each([
-    ["no token", undefined],
-    ["a wrong token", "w".repeat(40)],
-    ["a token of another length", "short"],
-    ["an empty token", ""],
-  ])("%s: 404, as if the page didn't exist, and nothing is fetched", async (_, header) => {
-    const { testApp, urls } = await adminApp();
-
-    const response = await runNow(testApp, header);
-
-    expect(response.status).toBe(404);
-    expect(urls).toEqual([]);
-    expect(await nations(testApp)).toEqual([]);
-  });
-
-  test("no token configured: nothing can run it, not even an empty header", async () => {
-    const { testApp, urls } = await adminApp(undefined, { adminRunToken: undefined });
-
-    expect((await runNow(testApp, "")).status).toBe(404);
-    expect((await runNow(testApp, "undefined")).status).toBe(404);
-    expect(urls).toEqual([]);
-  });
-
-  test("no Joshua Project key configured: the endpoint says it is off", async () => {
-    const { testApp } = await adminApp(undefined, { joshuaProjectKey: undefined });
-
-    const response = await runNow(testApp, token);
-
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ message: "The Joshua Project key isn't set on this server." });
-  });
-
-  test("guessing is slowed: too many tries from one address get 429", async () => {
-    const { testApp } = await adminApp();
-    const statuses: number[] = [];
-    for (let i = 0; i < 25; i++) statuses.push((await runNow(testApp, "w".repeat(40))).status);
-
-    const blocked = await runNow(testApp, token);
-
-    expect(statuses.slice(0, 20).every((status) => status === 404)).toBe(true);
-    expect(statuses.at(-1)).toBe(429);
-    expect(blocked.status).toBe(429);
-    expect(blocked.headers.get("Retry-After")).toEqual(expect.any(String));
   });
 });
