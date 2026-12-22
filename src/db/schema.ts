@@ -145,7 +145,6 @@ export const throttle = pgTable("throttle", {
 export const event = pgTable(
   "event",
   {
-    /** A short readable slug such as "behia", chosen by the admin. */
     id: text("id").primaryKey(),
     kind: text("kind", { enum: ["trip", "camp"] }).notNull(),
     title: text("title").notNull(),
