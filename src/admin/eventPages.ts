@@ -41,7 +41,7 @@ ${line(`${name}-slots`, "Places (optional)", 9, undefined, 'inputmode="numeric"'
     editor.id ? "Edit trip or camp" : "New trip or camp",
     editor,
     [
-      editor.id ? `<p><a href="/admin/events/${encodeURIComponent(editor.id)}/schedule">Schedule</a></p><p><a href="/admin/events/${encodeURIComponent(editor.id)}/photos">Photos</a></p><p class="hint">Save what you typed first.</p>` : `<p class="hint">Save a draft first, then add the schedule and photos.</p>`,
+      editor.id ? `<p><a href="/admin/events/${encodeURIComponent(editor.id)}/people">People</a></p><p><a href="/admin/events/${encodeURIComponent(editor.id)}/schedule">Schedule</a></p><p><a href="/admin/events/${encodeURIComponent(editor.id)}/photos">Photos</a></p><p class="hint">Save what you typed first.</p>` : `<p class="hint">Save a draft first, then add the schedule and photos.</p>`,
       outside ? `<p class="error">${outside === 1 ? "1 part is" : `${outside} parts are`} outside the trip’s dates. Open the schedule to move ${outside === 1 ? "it" : "them"}.</p>` : "",
       registered ? `<p><strong>${people(registered)}.</strong></p>` : "",
       pick("kind", "Kind", [{ id: "trip", title: "Trip" }, { id: "camp", title: "Camp" }]),

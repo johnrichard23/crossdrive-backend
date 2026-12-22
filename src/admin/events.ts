@@ -1,11 +1,11 @@
-import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { mobileProblem, normalizedMobile } from "../account/mobile.ts";
 import { pageHeaders } from "../auth/pages.ts";
 import type { Db } from "../db/client.ts";
 import { event, eventRole, registration, scheduleItem } from "../db/schema.ts";
-import type { EventRow } from "../events/routes.ts";
+import { type EventRow, holdsPlace } from "../events/routes.ts";
 import { bringId } from "../trips/routes.ts";
 import { errorsOf, holds, isId, isLive, optional, text, typed } from "./content.ts";
 import { contentListPage, day, type Errors, missingPage, type Values } from "./contentPages.ts";
@@ -194,6 +194,9 @@ function valuesOf(row: EventRow, teams: (typeof eventRole.$inferSelect)[]): Valu
   };
 }
 
+/** Someone with a place sent a receipt that no admin has marked as paid. */
+const receiptToCheck = and(gt(event.feeMinor, 0), holdsPlace, eq(registration.paid, false), isNotNull(registration.paymentSentAt));
+
 const sameTime = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
 
 /** `/admin/events`: trips and camps with their teams. `adminPages` puts its guard in front of every route here. */
@@ -216,12 +219,12 @@ export function eventAdminRoutes(db: Db) {
 
   routes.get("/", async (c) => {
     const rows = await db
-      .select({ id: event.id, title: event.title, at: event.publishedAt, startsAt: event.startsAt, registered: count(registration.id) })
+      .select({ id: event.id, title: event.title, at: event.publishedAt, startsAt: event.startsAt, registered: count(registration.id), toCheck: sql<number>`count(*) filter (where ${receiptToCheck})::int` })
       .from(event)
       .leftJoin(registration, and(eq(registration.eventId, event.id), ne(registration.status, "cancelled")))
       .groupBy(event.id)
       .orderBy(desc(event.startsAt), event.id);
-    return html(c, contentListPage("events", rows.map((row) => ({ ...row, note: `${day.format(row.startsAt)} · ${people(row.registered)}` }))));
+    return html(c, contentListPage("events", rows.map((row) => ({ ...row, note: [day.format(row.startsAt), people(row.registered), row.toCheck && `${row.toCheck} ${row.toCheck === 1 ? "receipt" : "receipts"} to check`].filter(Boolean).join(" · ") }))));
   });
 
   routes.get("/new", (c) => html(c, eventPage({})));

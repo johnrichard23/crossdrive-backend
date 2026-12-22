@@ -23,6 +23,7 @@ import { ministryPostRoutes } from "./ministryPosts.ts";
 import { photoTooLargePage } from "./photoPages.ts";
 import { photoAdminRoutes } from "./photos.ts";
 import { adminHomePage, adminSignInPage, backupCodesPage, codePage, setUpPage, signInAgainPage } from "./pages.ts";
+import { registrationAdminRoutes } from "./registrations.ts";
 import { scheduleAdminRoutes } from "./schedule.ts";
 import { matchingStep, newBase32 } from "./totp.ts";
 
@@ -107,6 +108,7 @@ export function adminPages(
   routes.route("/", contentRoutes(db));
   routes.route("/events", eventAdminRoutes(db));
   routes.route("/events", scheduleAdminRoutes(db));
+  routes.route("/events", registrationAdminRoutes(db));
   routes.route("/ministries", ministryAdminRoutes(db));
   routes.route("/ministries", ministryPostRoutes(db));
   // The photo plus a few bytes of form around it.
