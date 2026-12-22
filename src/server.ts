@@ -1,3 +1,5 @@
+import { adminRoutes } from "./nations/routes.ts";
+import { runNationJob } from "./nations/job.ts";
 import { prayerRoutes } from "./prayer/routes.ts";
 import { storyRoutes } from "./stories/routes.ts";
 import { pledgeRoutes } from "./giving/routes.ts";
@@ -31,6 +33,7 @@ app.route("/stories", storyRoutes(db));
 const prayer = prayerRoutes(auth, db);
 app.route("/prayer", prayer.feed);
 app.route("/prayers", prayer.prayers);
+app.route("/admin", adminRoutes(db, config));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`CrossDrive API listening on port ${info.port}`);
@@ -41,6 +44,12 @@ const deleteOldReceipts = () =>
   deleteFinishedTripReceipts(db).catch((error) => console.error("Receipt clean-up failed:", error instanceof Error ? error.name : "unknown"));
 void deleteOldReceipts();
 setInterval(deleteOldReceipts, 24 * 60 * 60 * 1000).unref();
+
+// Today's people group from Joshua Project: at start-up, then every hour until
+// today's is in (it asks them only while today has none). Off without the key.
+const fetchNation = () => runNationJob(db, { key: config.joshuaProjectKey });
+void fetchNation();
+setInterval(fetchNation, 60 * 60 * 1000).unref();
 
 // Render sends SIGTERM before replacing the server: finish open requests, then exit.
 process.on("SIGTERM", () => {

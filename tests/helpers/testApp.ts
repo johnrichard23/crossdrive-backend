@@ -1,3 +1,5 @@
+import { adminRoutes } from "../../src/nations/routes.ts";
+import type { Fetcher } from "../../src/nations/job.ts";
 import { prayerRoutes } from "../../src/prayer/routes.ts";
 import { storyRoutes } from "../../src/stories/routes.ts";
 import { pledgeRoutes } from "../../src/giving/routes.ts";
@@ -67,7 +69,8 @@ export async function makeTestApp({
   sendEmail,
   config = testConfig,
   db: givenDb,
-}: { sendEmail?: SendEmail; config?: Config; db?: Db } = {}) {
+  joshuaFetcher,
+}: { sendEmail?: SendEmail; config?: Config; db?: Db; joshuaFetcher?: Fetcher } = {}) {
   const db = givenDb ?? (await makeTestDb());
   const outbox: Parameters<SendEmail>[0][] = [];
   const toOutbox: SendEmail = async (message) => {
@@ -93,6 +96,7 @@ export async function makeTestApp({
   const prayer = prayerRoutes(auth, db);
   app.route("/prayer", prayer.feed);
   app.route("/prayers", prayer.prayers);
+  app.route("/admin", adminRoutes(db, config, joshuaFetcher));
   return { app, db, auth, outbox };
 }
 

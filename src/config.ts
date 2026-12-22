@@ -14,6 +14,10 @@ export type Config = {
   facebookAppId?: string | undefined;
   facebookAppSecret?: string | undefined;
   googleClientIds: string[];
+  /** Joshua Project's API key. Without it the daily people group is off. */
+  joshuaProjectKey?: string | undefined;
+  /** Lets the owner run the daily job by hand, until admin sign-in exists. Off without it. */
+  adminRunToken?: string | undefined;
 };
 
 /** "a, b" -> ["a", "b"]; empty or missing -> []. */
@@ -43,6 +47,9 @@ const schema = z
     FACEBOOK_APP_ID: z.string().min(1).optional(),
     FACEBOOK_APP_SECRET: z.string().min(1).optional(),
     GOOGLE_CLIENT_IDS: list,
+    // Letters and digits only: it goes into a web address.
+    JOSHUA_PROJECT_KEY: z.string().regex(/^[A-Za-z0-9]{8,64}$/).optional(),
+    ADMIN_RUN_TOKEN: z.string().min(32).optional(),
   })
   // Facebook needs both: the secret checks classic access tokens with Facebook.
   .refine((env) => !env.FACEBOOK_APP_ID === !env.FACEBOOK_APP_SECRET, { path: ["FACEBOOK_APP_SECRET"] })
@@ -71,5 +78,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     facebookAppId: data.FACEBOOK_APP_ID,
     facebookAppSecret: data.FACEBOOK_APP_SECRET,
     googleClientIds: data.GOOGLE_CLIENT_IDS,
+    joshuaProjectKey: data.JOSHUA_PROJECT_KEY,
+    adminRunToken: data.ADMIN_RUN_TOKEN,
   };
 }

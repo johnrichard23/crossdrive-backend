@@ -268,6 +268,7 @@ describe("GET /me/export", () => {
       sessions: [{ startedAt: expect.any(String), expiresAt: expect.any(String) }],
       ministryPrayers: [],
       prayers: [],
+      nationPrayers: [],
       pledges: [],
       registrations: [],
     });
