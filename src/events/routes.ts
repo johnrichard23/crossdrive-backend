@@ -63,12 +63,12 @@ const textOrNull = (text: string | null | undefined) => text?.trim() || null;
 /** ISO 8601 without milliseconds: the app's `.iso8601` date parser rejects them. */
 export const iso = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** Public and unauthenticated, so each address gets a budget, shared by the event reads and Home. */
-export function readLimit(db: Db): MiddlewareHandler {
+/** Public and unauthenticated, so each address gets a budget. Reads with the same purpose share it. */
+export function readLimit(db: Db, purpose = "event-reads", perMinute = eventReadsPerMinute): MiddlewareHandler {
   return async (c, next) => {
-    const key = hashedKey("event-reads", clientIp(c.req.header("X-Forwarded-For")) ?? "unknown");
-    if ((await countEvent(db, key, 60)) > eventReadsPerMinute) {
-      throw tooManyTries(await secondsToWait(db, key, eventReadsPerMinute, 60), "Too many requests. Try again in a minute.");
+    const key = hashedKey(purpose, clientIp(c.req.header("X-Forwarded-For")) ?? "unknown");
+    if ((await countEvent(db, key, 60)) > perMinute) {
+      throw tooManyTries(await secondsToWait(db, key, perMinute, 60), "Too many requests. Try again in a minute.");
     }
     await next();
   };

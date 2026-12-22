@@ -16,3 +16,6 @@ export const personalTables = {
   device: "devices",
   admin_key: "adminSignIn",
 } as const;
+
+/** Tables that only name the admin who did something. The row stays when they delete their account, without them. */
+export const anonymisedTables = ["photo"];

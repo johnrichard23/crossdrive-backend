@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { except } from "hono/combine";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -14,7 +15,10 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { adminKey, session as sessionTable } from "../db/schema.ts";
 import type { SendEmail } from "../email.ts";
+import { maxPhotoBytes } from "../stories/photos.ts";
 import { contentRoutes } from "./content.ts";
+import { photoTooLargePage } from "./photoPages.ts";
+import { photoAdminRoutes } from "./photos.ts";
 import { adminHomePage, adminSignInPage, backupCodesPage, codePage, setUpPage, signInAgainPage } from "./pages.ts";
 import { matchingStep, newBase32 } from "./totp.ts";
 
@@ -44,7 +48,7 @@ export function adminPages(
   sendEmail: SendEmail,
   runInBackground = inBackground,
 ) {
-  const routes = new Hono<{ Variables: { adminName: string } }>();
+  const routes = new Hono<{ Variables: { adminName: string; adminId: string } }>();
   // The run-now jobs have their own token and no browser; every other form must come from our own pages.
   routes.use(except("/admin/jobs/*", csrf({ origin: config.appOrigin })));
 
@@ -87,6 +91,7 @@ export function adminPages(
     if (!admin) return c.redirect("/admin/sign-in", 303);
     if (!admin.passed) return c.redirect("/admin/code", 303);
     c.set("adminName", admin.user.name);
+    c.set("adminId", admin.user.id);
     await next();
   };
   routes.get("/", adminsOnly, (c) => html(c, adminHomePage(c.get("adminName"))));
@@ -94,6 +99,12 @@ export function adminPages(
   routes.use("/stories/*", adminsOnly);
   routes.use("/prayers/*", adminsOnly);
   routes.route("/", contentRoutes(db));
+  routes.use(
+    "/stories/:id/photos",
+    // The photo plus a few bytes of form around it.
+    bodyLimit({ maxSize: maxPhotoBytes + 64 * 1024, onError: (c) => c.html(photoTooLargePage(), 413, pageHeaders) }),
+  );
+  routes.route("/stories", photoAdminRoutes(db));
 
   routes.get("/sign-in", (c) => html(c, adminSignInPage()));
 

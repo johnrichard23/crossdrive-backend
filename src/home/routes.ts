@@ -5,12 +5,13 @@ import { optionalUser } from "../auth/routes.ts";
 import type { Db } from "../db/client.ts";
 import { event, registration } from "../db/schema.ts";
 import { card, holdsPlace, meBlock, meetupBlock, published, readLimit, visible } from "../events/routes.ts";
+import type { PhotoLinks } from "../stories/photos.ts";
 import { latestStories, storyCard } from "../stories/routes.ts";
 
 const liveFirst = sql`case ${registration.status} when 'cancelled' then 2 when 'waitlisted' then 1 else 0 end`;
 
 /** `GET home`: the app's `HomeDTO`: the next event and the newest stories. */
-export function homeRoutes(auth: Auth, db: Db) {
+export function homeRoutes(auth: Auth, db: Db, links: PhotoLinks) {
   const routes = new Hono();
   routes.use(readLimit(db));
 
@@ -52,8 +53,8 @@ export function homeRoutes(auth: Auth, db: Db) {
             meetup: meetupBlock(next, mine?.registration),
           }
         : undefined,
-      latestStory: latest ? storyCard(latest) : undefined,
-      earlierStories: earlier.length ? earlier.map(storyCard) : undefined,
+      latestStory: latest ? storyCard(latest, links) : undefined,
+      earlierStories: earlier.length ? earlier.map((row) => storyCard(row, links)) : undefined,
     });
   });
 

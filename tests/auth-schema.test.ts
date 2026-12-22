@@ -32,6 +32,7 @@ test("migrations create better-auth's tables and our own", async () => {
       "nation_of_day",
       "nation_prayed",
       "payment_receipt",
+      "photo",
       "pledge",
       "prayer_item",
       "prayer_prayed",

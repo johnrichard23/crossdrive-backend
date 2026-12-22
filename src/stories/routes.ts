@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Db } from "../db/client.ts";
 import { event, registration, story, type StoryMedia } from "../db/schema.ts";
+import type { PhotoLinks } from "./photos.ts";
 import { card, holdsPlace, iso, published as eventPublished, readLimit } from "../events/routes.ts";
 
 type StoryRow = typeof story.$inferSelect;
@@ -17,10 +18,15 @@ const publishedMs = sql`date_trunc('milliseconds', ${story.publishedAt})`;
 const isHttps = (url: string | undefined) => url?.startsWith("https://") === true;
 
 /** Only media the family agreed to show, at an https link; the rest never leaves the server. */
-const shown = (media: StoryMedia[]) =>
+const shown = (media: StoryMedia[], links: PhotoLinks) =>
   media
-    .filter((item) => item.hasConsent === true && isHttps(item.url))
-    .map((item) => ({ ...item, thumbnailUrl: isHttps(item.thumbnailUrl) ? item.thumbnailUrl : undefined }));
+    .map((item) => {
+      if (!item.url?.startsWith("photo:")) return item;
+      const id = item.url.slice("photo:".length);
+      return { ...item, url: links.to(id, "large"), thumbnailUrl: links.to(id, "small"), isOurs: true };
+    })
+    .filter((item) => item.hasConsent === true && (isHttps(item.url) || "isOurs" in item))
+    .map((item) => ({ ...item, thumbnailUrl: isHttps(item.thumbnailUrl) || "isOurs" in item ? item.thumbnailUrl : undefined }));
 
 /** The soonest published event of each kind that hasn't started, as the app's event card. */
 async function nextTrips(db: Db, kinds: string[], now: Date) {
@@ -44,7 +50,7 @@ async function nextTrips(db: Db, kinds: string[], now: Date) {
 }
 
 /** The app's `StoryDTO`. */
-function storyBody(row: StoryRow, next: Map<string, ReturnType<typeof card>>) {
+function storyBody(row: StoryRow, next: Map<string, ReturnType<typeof card>>, links: PhotoLinks) {
   return {
     id: row.id,
     kind: row.kind,
@@ -56,7 +62,7 @@ function storyBody(row: StoryRow, next: Map<string, ReturnType<typeof card>>) {
     quote: row.quote ?? undefined,
     quoteCaption: row.quoteCaption ?? undefined,
     filmCredit: row.filmCredit ?? undefined,
-    media: shown(row.media).map((item) => ({
+    media: shown(row.media, links).map((item) => ({
       id: item.id,
       kind: item.kind,
       url: item.url,
@@ -69,8 +75,8 @@ function storyBody(row: StoryRow, next: Map<string, ReturnType<typeof card>>) {
 }
 
 /** The app's `HomeStoryDTO`: a card with a consented photo (or a film's picture) and the film link. */
-export function storyCard(row: StoryRow) {
-  const media = shown(row.media);
+export function storyCard(row: StoryRow, links: PhotoLinks) {
+  const media = shown(row.media, links);
   const photo = media.find((item) => item.kind === "photo");
   const film = media.find((item) => item.kind === "video");
   return {
@@ -118,7 +124,7 @@ function decodeCursor(cursor: string) {
 }
 
 /** `GET stories?cursor=` and `GET stories/{id}`: public. */
-export function storyRoutes(db: Db) {
+export function storyRoutes(db: Db, links: PhotoLinks) {
   const routes = new Hono();
   routes.use(readLimit(db));
 
@@ -140,7 +146,7 @@ export function storyRoutes(db: Db) {
     const page = rows.slice(0, pageSize);
     const next = await nextTrips(db, page.map((row) => row.kind), now);
     return c.json({
-      items: page.map((row) => storyBody(row, next)),
+      items: page.map((row) => storyBody(row, next, links)),
       nextCursor: rows.length > pageSize ? encodeCursor(page.at(-1)!) : undefined,
     });
   });
@@ -150,7 +156,7 @@ export function storyRoutes(db: Db) {
     const id = c.req.param("id");
     const [row] = id.length > 100 ? [] : await db.select().from(story).where(and(eq(story.id, id), storyPublished(now)));
     if (!row) throw new HTTPException(404, { message: "We couldn't find that story." });
-    return c.json(storyBody(row, await nextTrips(db, [row.kind], now)));
+    return c.json(storyBody(row, await nextTrips(db, [row.kind], now), links));
   });
 
   return routes;

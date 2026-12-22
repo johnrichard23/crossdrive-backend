@@ -32,8 +32,18 @@ export function page(title: string, body: string) {
   input, textarea, select { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; border: 1px solid #8e8e93; border-radius: 10px; }
   button { margin-top: 24px; width: 100%; min-height: 48px; font: inherit; font-weight: 600; color: #fff; background: #1c1c1e; border: 0; border-radius: 12px; }
   textarea { resize: vertical; }
+  h2 { font-size: 1.25rem; margin: 40px 0 0; }
+  fieldset { border: 0; margin: 24px 0 0; padding: 0; }
+  legend { font-weight: 600; padding: 0; }
+  .choice { display: flex; gap: 12px; align-items: baseline; font-weight: 400; margin: 0; padding: 10px 0; }
+  .choice input { width: auto; flex: none; }
+  .photos { list-style: none; padding: 0; }
+  .photos li { margin: 0 0 32px; }
+  .photos p { margin: 8px 0 0; }
+  img { display: block; max-width: 100%; height: auto; border-radius: 10px; }
+  summary { padding: 12px 0; }
   select { background: #fff; color: inherit; }
-  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #0a66c2; outline-offset: 2px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #0a66c2; outline-offset: 2px; }
   li { margin: 0 0 12px; }
   code { font-size: 1.0625rem; overflow-wrap: anywhere; }
   a { color: #0a58a8; }

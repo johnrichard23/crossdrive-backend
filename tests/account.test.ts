@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { personalTables } from "../src/account/personalData.ts";
+import { anonymisedTables, personalTables } from "../src/account/personalData.ts";
 import { emailKey } from "../src/auth/throttle.ts";
 import * as schema from "../src/db/schema.ts";
 import { ana, ben, fakeBreachCheck, makeTestApp, post, signedIn } from "./helpers/testApp.ts";
@@ -304,10 +304,10 @@ describe("Personal data coverage", () => {
       where tc.constraint_type = 'FOREIGN KEY' and ccu.table_name = 'user'`)) as { rows: unknown[] };
     const pointing = (result.rows as { name: string }[]).map((row) => row.name).sort();
 
-    expect(pointing).toEqual(Object.keys(personalTables).sort());
+    expect(pointing).toEqual([...Object.keys(personalTables), ...anonymisedTables].sort());
   });
 
-  test("every listed table deletes with the person", async () => {
+  test("every listed table deletes with the person, and an admin's records lose their name", async () => {
     const { db } = await makeTestApp();
     const result = (await db.execute(sql`
       select tc.table_name as name, rc.delete_rule as rule
@@ -316,6 +316,6 @@ describe("Personal data coverage", () => {
       join information_schema.constraint_column_usage ccu on ccu.constraint_name = tc.constraint_name
       where tc.constraint_type = 'FOREIGN KEY' and ccu.table_name = 'user'`)) as { rows: unknown[] };
 
-    for (const row of result.rows as { name: string; rule: string }[]) expect(row).toEqual({ name: row.name, rule: "CASCADE" });
+    for (const row of result.rows as { name: string; rule: string }[]) expect(row).toEqual({ name: row.name, rule: anonymisedTables.includes(row.name) ? "SET NULL" : "CASCADE" });
   });
 });
