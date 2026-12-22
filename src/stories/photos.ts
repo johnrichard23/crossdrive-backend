@@ -1,13 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
 import { receiptType } from "../account/receipts.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
-import { photo, story } from "../db/schema.ts";
-import { readLimit } from "../events/routes.ts";
+import { type ConsentedPhoto, event, ministry, photo, story } from "../db/schema.ts";
+import { published as ministryPublished } from "../ministries/routes.ts";
+import { published as eventPublished, readLimit } from "../events/routes.ts";
 import { storyPublished } from "./routes.ts";
 
 export const maxPhotoBytes = 20 * 1024 * 1024;
@@ -46,10 +47,22 @@ const windowSeconds = 6 * 60 * 60;
 export function photoLinks({ appOrigin, authSecret }: Pick<Config, "appOrigin" | "authSecret">) {
   const signature = (id: string, size: string, until: string) =>
     createHmac("sha256", authSecret).update(`story-photo|${id}|${size}|${until}`).digest("base64url");
+  const to = (id: string, size: PhotoSize, now = new Date()) => {
+    const until = String((Math.floor(now.getTime() / 1000 / windowSeconds) + 2) * windowSeconds);
+    return `${appOrigin}/photos/${id}/${size}?until=${until}&signature=${signature(id, size, until)}`;
+  };
+  const isOurs = (item: ConsentedPhoto) => item.url.startsWith("photo:");
+  // Ours first, so the cover an admin picks comes before any old web links.
+  const agreed = (photos: ConsentedPhoto[]) => photos.filter((item) => item.hasConsent).sort((a, b) => Number(isOurs(b)) - Number(isOurs(a)));
+  const open = (item: ConsentedPhoto, size: PhotoSize) => (isOurs(item) ? to(item.url.slice("photo:".length), size) : item.url);
   return {
-    to(id: string, size: PhotoSize, now = new Date()) {
-      const until = String((Math.floor(now.getTime() / 1000 / windowSeconds) + 2) * windowSeconds);
-      return `${appOrigin}/photos/${id}/${size}?until=${until}&signature=${signature(id, size, until)}`;
+    to,
+    /** An event's or ministry's photos that people agreed to show, each with a link that opens. */
+    shown: (photos: ConsentedPhoto[]) => agreed(photos).map((item) => ({ ...item, url: open(item, "large"), smallUrl: open(item, "small") })),
+    /** The first photo an admin added here. */
+    cover(photos: ConsentedPhoto[]) {
+      const [first] = agreed(photos);
+      return first && isOurs(first) ? open(first, "large") : undefined;
     },
     isValid(id: string, size: string, until = "", given = "") {
       const expected = Buffer.from(signature(id, size, until));
@@ -60,7 +73,7 @@ export function photoLinks({ appOrigin, authSecret }: Pick<Config, "appOrigin" |
 }
 export type PhotoLinks = ReturnType<typeof photoLinks>;
 
-/** `GET photos/{id}/{size}`: the picture itself, only with a link we signed and only while its story is in the app. */
+/** `GET photos/{id}/{size}`: the picture itself, only with a link we signed and only while what it belongs to is in the app. */
 export function photoRoutes(db: Db, links: PhotoLinks) {
   const routes = new Hono<{ Variables: { size: PhotoSize } }>();
   const missing = () => new HTTPException(404, { message: "We couldn't find that photo." });
@@ -74,12 +87,15 @@ export function photoRoutes(db: Db, links: PhotoLinks) {
   });
   // High, because everyone on one Wi-Fi shares an address.
   routes.get("/:id/:size", readLimit(db, "photo-reads", 3000), async (c) => {
+    const now = new Date();
     // shortcut: every view reads the photo from Neon, 5 GB a month on the free plan; move to R2 before launch.
     const [row] = await db
       .select({ data: photo[c.get("size")] })
       .from(photo)
-      .innerJoin(story, eq(story.id, photo.storyId))
-      .where(and(eq(photo.id, c.req.param("id")), storyPublished(new Date())));
+      .leftJoin(story, eq(story.id, photo.storyId))
+      .leftJoin(event, eq(event.id, photo.eventId))
+      .leftJoin(ministry, eq(ministry.id, photo.ministryId))
+      .where(and(eq(photo.id, c.req.param("id")), or(storyPublished(now), eventPublished(now), ministryPublished(now))));
     if (!row) throw missing();
     return c.body(new Uint8Array(row.data), 200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" });
   });

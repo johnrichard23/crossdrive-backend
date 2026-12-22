@@ -8,6 +8,7 @@ import type { Db } from "../db/client.ts";
 import { event, eventRole, registration, scheduleItem } from "../db/schema.ts";
 import { iso, published } from "../events/routes.ts";
 import { storiesAbout } from "../stories/routes.ts";
+import type { PhotoLinks } from "../stories/photos.ts";
 
 /** A bring-list item's id: its title in lowercase with dashes ("Water bottle" → "water-bottle"). */
 export const bringId = (title: string) =>
@@ -24,7 +25,7 @@ const optionalIso = (date: Date | null) => (date ? iso(date) : undefined);
  * My Trips: `GET me/trips`, the packing ticks and the night-before reminder.
  * The meetup, the lead's phone and the schedule go only to people going.
  */
-export function tripRoutes(auth: Auth, db: Db) {
+export function tripRoutes(auth: Auth, db: Db, links: PhotoLinks) {
   const routes = new Hono();
 
   routes.get("/trips", async (c) => {
@@ -64,7 +65,7 @@ export function tripRoutes(auth: Auth, db: Db) {
             kind: e.kind,
             name: e.title,
             place: e.place ?? undefined,
-            heroImageURL: e.heroImageUrl ?? undefined,
+            heroImageURL: links.cover(e.photos) ?? e.heroImageUrl ?? undefined,
             startsAt: iso(e.startsAt),
             endsAt: optionalIso(e.endsAt),
             fee: e.feeMinor === null ? undefined : { amountMinor: e.feeMinor, currency: e.feeCurrency },

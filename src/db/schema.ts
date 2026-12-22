@@ -171,7 +171,7 @@ export const event = pgTable(
     notCovered: text("not_covered"),
     bringList: text("bring_list").array().notNull().default(sql`'{}'::text[]`),
     /** Only photos with recorded consent are ever sent. */
-    photos: jsonb("photos").$type<{ url: string; hasConsent: boolean }[]>().notNull().default([]),
+    photos: jsonb("photos").$type<ConsentedPhoto[]>().notNull().default([]),
     /** Sent only to people who are going. */
     /** The meeting town for the route line ("Magallanes"). Public; the exact point is not. */
     meetupTown: text("meetup_town"),
@@ -349,8 +349,8 @@ export const scheduleItem = pgTable(
   ],
 );
 
-/** A photo that may show children: sent only with recorded consent. */
-type ConsentedPhoto = { url: string; caption?: string; hasConsent: boolean };
+/** A photo that may show children: sent only with recorded consent. `url` as in `StoryMedia`; the first is the cover. */
+export type ConsentedPhoto = { url: string; caption?: string; hasConsent: boolean };
 
 /**
  * One of CrossDrive's own ministries (Bible-study communities, the school
@@ -565,7 +565,7 @@ export const story = pgTable(
 );
 
 /**
- * A story's photo, already made small and cleaned of hidden data; the original
+ * A photo of one story, event or ministry, already made small and cleaned of hidden data; the original
  * is never kept. `consentFrom` is who agreed for the people in it, empty when
  * nobody can be recognized. Only admins see that, and it never goes to the app.
  */
@@ -573,9 +573,9 @@ export const photo = pgTable(
   "photo",
   {
     id: text("id").primaryKey(),
-    storyId: text("story_id")
-      .notNull()
-      .references(() => story.id, { onDelete: "cascade" }),
+    storyId: text("story_id").references(() => story.id, { onDelete: "cascade" }),
+    eventId: text("event_id").references(() => event.id, { onDelete: "cascade" }),
+    ministryId: text("ministry_id").references(() => ministry.id, { onDelete: "cascade" }),
     /** Up to 1200 pixels. */
     large: bytea("large").notNull(),
     /** Up to 400 pixels. */
@@ -585,7 +585,13 @@ export const photo = pgTable(
     addedBy: text("added_by").references(() => user.id, { onDelete: "set null" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("photo_story_idx").on(table.storyId), check("photo_consent_check", sql`length(${table.consentFrom}) between 1 and 200`)],
+  (table) => [
+    index("photo_story_idx").on(table.storyId),
+    index("photo_event_idx").on(table.eventId),
+    index("photo_ministry_idx").on(table.ministryId),
+    check("photo_owner_check", sql`num_nonnulls(${table.storyId}, ${table.eventId}, ${table.ministryId}) = 1`),
+    check("photo_consent_check", sql`length(${table.consentFrom}) between 1 and 200`),
+  ],
 );
 
 /**

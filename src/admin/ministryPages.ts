@@ -18,8 +18,8 @@ export function ministryPage(editor: Omit<Editor, "events">) {
     editor,
     [
       editor.id
-        ? `<p><a href="${path}/news">News</a></p><p><a href="${path}/prayers">Prayer points</a></p><p class="hint">Save what you typed first.</p>`
-        : `<p class="hint">Save a draft first, then add news and prayer points.</p>`,
+        ? `<p><a href="${path}/news">News</a></p><p><a href="${path}/prayers">Prayer points</a></p><p><a href="${path}/photos">Photos</a></p><p class="hint">Save what you typed first.</p>`
+        : `<p class="hint">Save a draft first, then add news, prayer points and photos.</p>`,
       pick("kind", "Section in the app", ministryKinds),
       line("name", "Name", 60, "For a Bible study, the community, such as Gatbo.", "required"),
       line("schedule", "How often (optional)", 60, "Such as Every week."),
@@ -28,7 +28,7 @@ export function ministryPage(editor: Omit<Editor, "events">) {
       area("summary", "About (optional)", 500, 4),
       line("position", "Order in the list", 3, "Lower numbers come first.", `required ${digits}`),
       "<h2>School fund</h2>",
-      `<p class="hint">Only for “Send a kid to school”. The app then shows the fund instead of news, prayer points and photos. Count real gifts here: what people promise in the app doesn’t change these numbers.</p>`,
+      `<p class="hint">Only for “Send a kid to school”. The app then shows the fund instead of news, prayer points and photos, apart from the cover. Count real gifts here: what people promise in the app doesn’t change these numbers.</p>`,
       line("kidsPaid", "Kids paid for (optional)", 9, undefined, digits),
       line("kidsGoal", "Kids you aim for (optional)", 9, undefined, digits),
       line("raised", "Given so far this school year, in pesos (optional)", 20, undefined, digits),

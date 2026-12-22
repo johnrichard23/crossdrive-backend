@@ -9,6 +9,7 @@ import { countEvent, hashedKey, secondsToWait } from "../auth/throttle.ts";
 import { ministry, ministryPrayed, ministryPrayer, ministryUpdate, pledge } from "../db/schema.ts";
 import { iso, readLimit } from "../events/routes.ts";
 import { shownChannels } from "../giving/channels.ts";
+import type { PhotoLinks } from "../stories/photos.ts";
 
 const pledgesPer10Minutes = 10;
 
@@ -21,10 +22,10 @@ const pledgeBody = z.object({
 
 type MinistryRow = typeof ministry.$inferSelect;
 
-const published = (now: Date) => and(isNotNull(ministry.publishedAt), lte(ministry.publishedAt, now));
+export const published = (now: Date) => and(isNotNull(ministry.publishedAt), lte(ministry.publishedAt, now));
 
 /** The app's `MinistryDTO`. Photos without recorded consent are never sent. */
-function card(row: MinistryRow) {
+function card(row: MinistryRow, links: PhotoLinks) {
   const money = (amountMinor: number) => ({ amountMinor, currency: row.currency });
   return {
     id: row.id,
@@ -33,8 +34,9 @@ function card(row: MinistryRow) {
     schedule: row.schedule ?? undefined,
     place: row.place ?? undefined,
     summary: row.summary,
-    imageURL: row.imageUrl && row.imageHasConsent ? row.imageUrl : undefined,
-    photos: row.photos.filter((photo) => photo.hasConsent).map((photo) => photo.url),
+    imageURL: links.cover(row.photos) ?? (row.imageUrl && row.imageHasConsent ? row.imageUrl : undefined),
+    // The list draws the first one big and two small.
+    photos: links.shown(row.photos).map((photo, at) => (at ? photo.smallUrl : photo.url)),
     partner: row.partner ?? undefined,
     fund: row.fund
       ? {
@@ -49,7 +51,7 @@ function card(row: MinistryRow) {
 }
 
 /** `GET ministries`, `GET ministries/{id}` and "I prayed" on a ministry's prayer point. */
-export function ministryRoutes(auth: Auth, db: Db) {
+export function ministryRoutes(auth: Auth, db: Db, links: PhotoLinks) {
   const routes = new Hono();
   routes.use(readLimit(db));
 
@@ -67,7 +69,7 @@ export function ministryRoutes(auth: Auth, db: Db) {
       .where(published(new Date()))
       .orderBy(asc(ministry.position), asc(ministry.id))
       .limit(100);
-    return c.json(rows.map(card));
+    return c.json(rows.map((row) => card(row, links)));
   });
 
   routes.get("/:id", async (c) => {
@@ -94,8 +96,8 @@ export function ministryRoutes(auth: Auth, db: Db) {
     const money = (amountMinor: number) => ({ amountMinor, currency: row.currency });
 
     return c.json({
-      ministry: card(row),
-      photos: row.photos.filter((photo) => photo.hasConsent).map((photo) => ({ url: photo.url, caption: photo.caption ?? "" })),
+      ministry: card(row, links),
+      photos: links.shown(row.photos).map((photo) => ({ url: photo.url, caption: photo.caption ?? "" })),
       updates: updates.map((update) => ({
         id: update.id,
         text: update.text,

@@ -202,8 +202,8 @@ export function eventAdminRoutes(db: Db) {
   const html = (c: Context, body: string, status: 200 | 400 | 404 | 409 = 200) => c.html(body, status, pageHeaders);
 
   async function find(from: Db | Tx, id: string) {
-    // The schedule has its own page, so changing it doesn't clash with details open in another tab.
-    const version = sql<string>`md5((to_jsonb(${event}) - 'schedule_published' - 'schedule_updated_at')::text || coalesce((select string_agg(r::text, ',' order by r.id) from event_role r where r.event_id = ${id}), ''))`;
+    // The schedule and photos have their own pages, so changing them doesn't clash with details open in another tab.
+    const version = sql<string>`md5((to_jsonb(${event}) - 'schedule_published' - 'schedule_updated_at' - 'photos')::text || coalesce((select string_agg(r::text, ',' order by r.id) from event_role r where r.event_id = ${id}), ''))`;
     const [found] = await from.select({ row: event, version }).from(event).where(eq(event.id, id));
     if (!found) return undefined;
     const teams = await from.select().from(eventRole).where(eq(eventRole.eventId, id)).orderBy(eventRole.position, eventRole.id);

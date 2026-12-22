@@ -92,14 +92,14 @@ export async function makeTestApp({
   const auth = createAuth(config, db, sendEmail ?? toOutbox, runInBackground);
   const app = createApp();
   backgroundOf.set(app, background);
+  const links = photoLinks(config);
   app.route("/auth", authRoutes(auth, db, config.adminEmails));
   app.route("/me", accountRoutes(auth, db));
-  app.route("/me", tripRoutes(auth, db));
+  app.route("/me", tripRoutes(auth, db, links));
   app.route("/me", deviceRoutes(auth, db));
-  app.route("/events", eventRoutes(auth, db));
-  const links = photoLinks(config);
+  app.route("/events", eventRoutes(auth, db, links));
   app.route("/home", homeRoutes(auth, db, links));
-  app.route("/ministries", ministryRoutes(auth, db));
+  app.route("/ministries", ministryRoutes(auth, db, links));
   app.route("/pledges", pledgeRoutes(auth, db));
   app.route("/stories", storyRoutes(db, links));
   app.route("/photos", photoRoutes(db, links));

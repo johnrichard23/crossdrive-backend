@@ -92,7 +92,8 @@ function valuesOf(row: typeof ministry.$inferSelect): Values {
   };
 }
 
-const version = sql<string>`md5(${ministry}::text)`;
+// Photos have their own page, so adding one doesn't clash with details open in another tab.
+const version = sql<string>`md5((to_jsonb(${ministry}) - 'photos')::text)`;
 
 /** `/admin/ministries`: ministries with their fund or need. `adminPages` puts its guard in front of every route here. */
 export function ministryAdminRoutes(db: Db) {
