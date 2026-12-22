@@ -11,7 +11,8 @@ const kinds = ["gcash", "bank"] as const;
 const time = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
 
 const isShown = (row: Channel, now: Date) => row.status === "verified" && !!row.lastCheckedAt && checkEnds(row.lastCheckedAt) >= now;
-const ending = (row: Channel) => `ending in ${row.number.replace(/\D/g, "").slice(-4)}`;
+/** The last 4 digits only: emails get forwarded, and pages must not give the number away. */
+export const ending = (row: Channel) => `ending in ${row.number.replace(/\D/g, "").slice(-4)}`;
 
 function statusOf(row: Channel, now: Date) {
   if (row.status === "hidden") return "Hidden, not in the app.";
