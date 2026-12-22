@@ -14,4 +14,5 @@ export const personalTables = {
   prayer_prayed: "prayers",
   nation_prayed: "nationPrayers",
   device: "devices",
+  admin_key: "adminSignIn",
 } as const;

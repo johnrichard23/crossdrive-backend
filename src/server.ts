@@ -1,3 +1,4 @@
+import { adminPages } from "./admin/access.ts";
 import { adminRoutes } from "./admin/routes.ts";
 import { deviceRoutes } from "./push/devices.ts";
 import { createPush } from "./push/push.ts";
@@ -23,10 +24,11 @@ import { resendSender } from "./email.ts";
 // Stops here with a clear message if any setting is missing or weak.
 const config = loadConfig(process.env);
 const db = createDb(config.databaseUrl);
-const auth = createAuth(config, db, resendSender(config.resendApiKey, config.emailFrom));
+const sendEmail = resendSender(config.resendApiKey, config.emailFrom);
+const auth = createAuth(config, db, sendEmail);
 const push = createPush(config);
 const app = createApp();
-app.route("/auth", authRoutes(auth, db));
+app.route("/auth", authRoutes(auth, db, config.adminEmails));
 app.route("/me", accountRoutes(auth, db));
 app.route("/me", tripRoutes(auth, db));
 app.route("/me", deviceRoutes(auth, db));
@@ -38,6 +40,7 @@ app.route("/stories", storyRoutes(db));
 const prayer = prayerRoutes(auth, db);
 app.route("/prayer", prayer.feed);
 app.route("/prayers", prayer.prayers);
+app.route("/admin", adminPages(auth, db, config, sendEmail));
 app.route("/admin", adminRoutes(db, config, push));
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {

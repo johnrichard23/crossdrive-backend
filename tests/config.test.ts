@@ -45,6 +45,7 @@ describe("loadConfig", () => {
       googleClientIds: [],
       joshuaProjectKey: undefined,
       adminRunToken: undefined,
+      adminEmails: [],
       apns: undefined,
       fcm: undefined,
     });
@@ -113,6 +114,11 @@ describe("loadConfig", () => {
 
     expect(error).toBeInstanceOf(ConfigError);
     expect(error.message).toMatch(/^Missing or invalid settings: (APNS_\w+|FCM_SERVICE_ACCOUNT)$/);
+  });
+
+  test("reads the admins' emails in small letters, and refuses one that isn't an email", () => {
+    expect(loadConfig(validEnv({ ADMIN_EMAILS: "Ana@Example.com, ben@example.com" })).adminEmails).toEqual(["ana@example.com", "ben@example.com"]);
+    expect((errorFrom(validEnv({ ADMIN_EMAILS: "ana" })) as Error).message).toBe("Missing or invalid settings: ADMIN_EMAILS");
   });
 
   test("defaults the port to 3000", () => {

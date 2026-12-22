@@ -1,4 +1,5 @@
 import { adminRoutes } from "../../src/admin/routes.ts";
+import { adminPages } from "../../src/admin/access.ts";
 import { deviceRoutes } from "../../src/push/devices.ts";
 import type { Push } from "../../src/push/push.ts";
 import type { Fetcher } from "../../src/nations/job.ts";
@@ -13,7 +14,7 @@ import { eq } from "drizzle-orm";
 import { vi } from "vitest";
 import { accountRoutes } from "../../src/account/routes.ts";
 import { createApp } from "../../src/app.ts";
-import { createAuth, inBackground } from "../../src/auth/auth.ts";
+import { createAuth, inBackground, type RunInBackground } from "../../src/auth/auth.ts";
 import { authRoutes } from "../../src/auth/routes.ts";
 import { eventRoutes } from "../../src/events/routes.ts";
 import type { Config } from "../../src/config.ts";
@@ -31,6 +32,7 @@ export const testConfig: Config = {
   port: 3000,
   resendApiKey: "re_unused",
   emailFrom: "hello@example.org",
+  adminEmails: ["admin@example.com"],
   ...providerSettings,
 };
 
@@ -81,14 +83,15 @@ export async function makeTestApp({
   };
   const background = new Set<Promise<void>>();
   // The server's own background runner (it logs failures), plus a note of what's still running.
-  const auth = createAuth(config, db, sendEmail ?? toOutbox, (work) => {
+  const runInBackground: RunInBackground = (work) => {
     const running = new Promise<void>((done) => inBackground(() => work().finally(done)));
     background.add(running);
     running.then(() => background.delete(running));
-  });
+  };
+  const auth = createAuth(config, db, sendEmail ?? toOutbox, runInBackground);
   const app = createApp();
   backgroundOf.set(app, background);
-  app.route("/auth", authRoutes(auth, db));
+  app.route("/auth", authRoutes(auth, db, config.adminEmails));
   app.route("/me", accountRoutes(auth, db));
   app.route("/me", tripRoutes(auth, db));
   app.route("/me", deviceRoutes(auth, db));
@@ -100,6 +103,7 @@ export async function makeTestApp({
   const prayer = prayerRoutes(auth, db);
   app.route("/prayer", prayer.feed);
   app.route("/prayers", prayer.prayers);
+  app.route("/admin", adminPages(auth, db, config, sendEmail ?? toOutbox, runInBackground));
   app.route("/admin", adminRoutes(db, config, push, joshuaFetcher));
   return { app, db, auth, outbox };
 }

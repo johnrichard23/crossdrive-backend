@@ -18,6 +18,7 @@ test("migrations create better-auth's tables and our own", async () => {
   expect(result).toMatchObject({
     rows: [
       "account",
+      "admin_key",
       "device",
       "emergency_contact",
       "event",
