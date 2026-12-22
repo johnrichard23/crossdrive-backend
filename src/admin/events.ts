@@ -14,7 +14,7 @@ import { eventPage, maxTeams, people, teamIcons } from "./eventPages.ts";
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** A whole number, typed with or without commas and a peso sign. */
-const whole = (min: number, max: number, message: string) =>
+export const whole = (min: number, max: number, message: string) =>
   optional(20).transform((value, ctx) => {
     if (!value) return null;
     const digits = value.replace(/[₱,\s]/g, "");

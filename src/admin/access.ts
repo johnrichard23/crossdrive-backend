@@ -18,6 +18,8 @@ import type { SendEmail } from "../email.ts";
 import { maxPhotoBytes } from "../stories/photos.ts";
 import { contentRoutes } from "./content.ts";
 import { eventAdminRoutes } from "./events.ts";
+import { ministryAdminRoutes } from "./ministries.ts";
+import { ministryPostRoutes } from "./ministryPosts.ts";
 import { photoTooLargePage } from "./photoPages.ts";
 import { photoAdminRoutes } from "./photos.ts";
 import { adminHomePage, adminSignInPage, backupCodesPage, codePage, setUpPage, signInAgainPage } from "./pages.ts";
@@ -101,9 +103,12 @@ export function adminPages(
   routes.use("/stories/*", adminsOnly);
   routes.use("/prayers/*", adminsOnly);
   routes.use("/events/*", adminsOnly);
+  routes.use("/ministries/*", adminsOnly);
   routes.route("/", contentRoutes(db));
   routes.route("/events", eventAdminRoutes(db));
   routes.route("/events", scheduleAdminRoutes(db));
+  routes.route("/ministries", ministryAdminRoutes(db));
+  routes.route("/ministries", ministryPostRoutes(db));
   routes.use(
     "/stories/:id/photos",
     // The photo plus a few bytes of form around it.

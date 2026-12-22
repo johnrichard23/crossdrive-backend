@@ -35,6 +35,7 @@ const notices: Record<string, string> = {
 const names = {
   stories: { title: "Stories", add: "Write a story", empty: "No stories yet." },
   events: { title: "Trips and camps", add: "Add a trip or camp", empty: "No trips or camps yet." },
+  ministries: { title: "Ministries", add: "Add a ministry", empty: "No ministries yet." },
   prayers: { title: "Prayer items", add: "Write a prayer", empty: "No prayer items yet." },
 };
 
