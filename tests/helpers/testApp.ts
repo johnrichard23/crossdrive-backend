@@ -5,7 +5,7 @@ import type { Fetcher } from "../../src/nations/job.ts";
 import { prayerRoutes } from "../../src/prayer/routes.ts";
 import { photoLinks, photoRoutes } from "../../src/stories/photos.ts";
 import { storyRoutes } from "../../src/stories/routes.ts";
-import { pledgeRoutes } from "../../src/giving/routes.ts";
+import { givingRoutes, pledgeRoutes } from "../../src/giving/routes.ts";
 import { ministryRoutes } from "../../src/ministries/routes.ts";
 import { homeRoutes } from "../../src/home/routes.ts";
 import { tripRoutes } from "../../src/trips/routes.ts";
@@ -100,6 +100,7 @@ export async function makeTestApp({
   app.route("/home", homeRoutes(auth, db, links));
   app.route("/ministries", ministryRoutes(auth, db, links));
   app.route("/pledges", pledgeRoutes(auth, db));
+  app.route("/giving", givingRoutes(db));
   app.route("/stories", storyRoutes(db, links));
   app.route("/photos", photoRoutes(db, links));
   const prayer = prayerRoutes(auth, db);
