@@ -38,6 +38,21 @@ Node 24, TypeScript, Hono, Postgres (Neon) with Drizzle, tested with Vitest and 
 
 The server refuses to start if a required setting is missing or invalid.
 
+## Preview server
+
+`render.yaml` describes a free server on Render. After a merge into `develop`,
+GitHub Actions runs the checks, migrates the preview database, then tells
+Render to deploy that commit. It needs two repository secrets, and skips the
+deploy without them:
+
+| Secret | Where it comes from |
+|---|---|
+| `PREVIEW_DATABASE_URL_DIRECT` | Neon, the preview branch's direct connection string |
+| `RENDER_DEPLOY_HOOK_URL` | Render, the service's Settings > Deploy Hook |
+
+The free server sleeps after 15 minutes without a request and takes about a
+minute to wake. Timed jobs don't run while it sleeps; they run when it wakes.
+
 ## Branches
 
 Work happens on a branch per story and reaches `develop` through a pull request.

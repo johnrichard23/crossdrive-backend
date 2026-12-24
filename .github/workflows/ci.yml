@@ -26,3 +26,36 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm audit --audit-level=high
+
+  # Render's free plan can't run migrations before a deploy, so this does both, in order.
+  deploy-preview:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, so two merges close together can't migrate at once.
+    concurrency:
+      group: deploy-preview
+      cancel-in-progress: false
+    env:
+      # Until both secrets are added, the last two steps are skipped.
+      IS_SET_UP: ${{ secrets.PREVIEW_DATABASE_URL_DIRECT != '' && secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Migrate the preview database
+        if: env.IS_SET_UP == 'true'
+        run: npx drizzle-kit migrate
+        env:
+          DATABASE_URL_DIRECT: ${{ secrets.PREVIEW_DATABASE_URL_DIRECT }}
+      - name: Deploy this commit to Render
+        if: env.IS_SET_UP == 'true'
+        run: curl --fail --silent --show-error --max-time 60 --output /dev/null --request POST "$DEPLOY_HOOK_URL&ref=$GITHUB_SHA"
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}

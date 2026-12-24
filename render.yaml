@@ -1,0 +1,36 @@
+# The preview server on Render's free plan. Render reads this file (a "Blueprint").
+# Secrets are typed into Render's dashboard, never here: this repository is public.
+services:
+  - type: web
+    name: crossdrive-api-preview
+    runtime: node
+    plan: free
+    region: singapore # Next to the Neon database. It can't be changed later.
+    branch: develop
+    buildCommand: npm ci
+    startCommand: node src/server.ts
+    healthCheckPath: /health
+    # GitHub Actions deploys, after the tests and the migrations (.github/workflows/ci.yml).
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # This server's own https address.
+      - key: APP_ORIGIN
+        fromService:
+          name: crossdrive-api-preview
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: EMAIL_FROM
+        value: Crossdrive <onboarding@resend.dev>
+      - key: APPLE_BUNDLE_IDS
+        value: com.crossdrivemissions.crossdrive,com.crossdrivemissions.crossdrive.staging,com.crossdrivemissions.crossdrive.debug
+      # Render asks for these three once, when the Blueprint is created.
+      - key: DATABASE_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
