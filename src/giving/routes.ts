@@ -6,8 +6,28 @@ import type { Auth } from "../auth/auth.ts";
 import { signedInUser } from "../auth/routes.ts";
 import type { Db } from "../db/client.ts";
 import { pledge } from "../db/schema.ts";
+import { iso, readLimit } from "../events/routes.ts";
+import { shownChannels } from "./channels.ts";
 
 const sentBody = z.object({ remind: z.boolean() });
+
+/** `GET giving/channels`: public, for the website's Give page. Only what people need to send a gift. */
+export function givingRoutes(db: Db) {
+  const routes = new Hono();
+
+  routes.get("/channels", readLimit(db, "giving-reads"), async (c) => {
+    const { gcash, bank } = await shownChannels(db, new Date());
+    // A number that looks wrong is hidden at once, so no cache may keep it.
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      [gcash, bank].flatMap((row) =>
+        row ? [{ kind: row.kind, number: row.number, accountName: row.accountName, bankName: row.bankName, lastCheckedAt: iso(row.lastCheckedAt!) }] : [],
+      ),
+    );
+  });
+
+  return routes;
+}
 
 /** `POST pledges/{reference}/sent`: the person says they sent the first gift. */
 export function pledgeRoutes(auth: Auth, db: Db) {
